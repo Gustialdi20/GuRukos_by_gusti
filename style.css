@@ -1,0 +1,106 @@
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-tab {
+  animation: fadeSlideUp 0.25s ease-out forwards;
+}
+
+@keyframes floatCoin {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+.coin-float {
+  animation: floatCoin 2.8s ease-in-out infinite;
+}
+
+/* Pola geometris dot-grid & mesh gradient segar sesuai palet logo GuRu Kos */
+.bg-gurukos-outer {
+  background-color: #e4f0ec;
+  background-image:
+    radial-gradient(circle at 12% 18%, rgba(16, 185, 129, 0.22) 0%, transparent 42%),
+    radial-gradient(circle at 88% 15%, rgba(245, 158, 11, 0.22) 0%, transparent 40%),
+    radial-gradient(circle at 82% 88%, rgba(13, 148, 136, 0.24) 0%, transparent 45%),
+    radial-gradient(circle at 18% 85%, rgba(10, 34, 64, 0.14) 0%, transparent 42%),
+    radial-gradient(rgba(10, 34, 64, 0.08) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 22px 22px;
+}
+
+.bg-gurukos-auth {
+  background: linear-gradient(
+    180deg,
+    #d8effa 0%,
+    #e8f6f5 28%,
+    #fdf1dc 58%,
+    #f7ead9 82%,
+    #f3e4d3 100%
+  );
+}
+
+.bg-dot-pattern {
+  background-image: radial-gradient(rgba(13, 148, 136, 0.16) 1.15px, transparent 1.15px);
+  background-size: 18px 18px;
+}
+
+.bg-gurukos-app {
+  background:
+    radial-gradient(circle at 95% 24%, rgba(245, 158, 11, 0.09) 0%, transparent 38%),
+    radial-gradient(circle at 5% 65%, rgba(16, 185, 129, 0.11) 0%, transparent 42%),
+    linear-gradient(180deg, #eaf5f1 0%, #f3f9f6 45%, #f8fafc 100%);
+}
+
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+
+  #printable-mutation-report,
+  #printable-mutation-report * {
+    visibility: visible !important;
+  }
+
+  #printable-mutation-report {
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    padding: 16px !important;
+    z-index: 9999 !important;
+  }
+}
