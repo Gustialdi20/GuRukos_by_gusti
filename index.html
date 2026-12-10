@@ -1384,6 +1384,46 @@
     </div>
   </div>
 
+  <!-- Auto Logout Setiap Halaman Di-Refresh / Dimuat Ulang -->
+  <script>
+    (function enforceLogoutOnRefresh() {
+      const navEntries = performance.getEntriesByType && performance.getEntriesByType("navigation");
+      const isReload =
+        (navEntries && navEntries.length > 0 && navEntries[0].type === "reload") ||
+        (performance && performance.navigation && performance.navigation.type === 1) ||
+        document.readyState === "loading";
+
+      if (isReload) {
+        try {
+          // Bersihkan kunci sesi login umum jika ada di localStorage / sessionStorage
+          const keysToRemove = [];
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && /(session|auth|token|logged_in|current_user|user_session|gurukos_auth)/i.test(k)) {
+              keysToRemove.push(k);
+            }
+          }
+          keysToRemove.forEach((k) => localStorage.removeItem(k));
+          sessionStorage.clear();
+        } catch (_) {}
+      }
+
+      // Pastikan tampilan langsung mengarah ke layar login (#auth-screen) saat halaman dimuat
+      window.addEventListener("DOMContentLoaded", () => {
+        if (typeof window.logoutApp === "function") {
+          window.logoutApp();
+          return;
+        }
+        const authScreen = document.getElementById("auth-screen");
+        const mainApp = document.getElementById("main-app");
+        if (authScreen && mainApp) {
+          authScreen.classList.remove("hidden");
+          mainApp.classList.add("hidden");
+        }
+      });
+    })();
+  </script>
+
   <!-- JavaScript Terpisah -->
   <script type="module" src="./app.js"></script>
 </body>
