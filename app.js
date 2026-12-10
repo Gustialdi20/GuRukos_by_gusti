@@ -1,2246 +1,1700 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+// ============================================================================
+// GuRu Kos — BY GUSTI ALDI ROMADHONI
+// app.js — 1 Database Cloud Terpadu (Firebase Firestore / Fallback Sinkron Lokal)
+// ============================================================================
 
-const state = {
-  isLoggedIn: false,
-  authMode: 'login',
-  accountId: '',
-  userName: 'Gusti Aldi',
-  userEmail: 'gusti.aldi@gurukos.id',
-  kostName: 'Kost Melati • Kamar B-04',
-  campusName: 'Universitas Negeri',
-  daysUntilPayday: 30,
-  hideBalance: false,
-  tanggalTuaMode: false,
-  isEditingQuickPresets: false,
-  isEditingBills: false,
-  txFilter: 'all',
-  mutationFilter: 'all',
-  newTxType: 'expense',
-  tipIndex: 0,
-  quickPresets: [
-    { id: 'qp-1', icon: '🍛', label: 'Warteg', amount: 15000, category: 'makan', bgLight: 'bg-orange-100' },
-    { id: 'qp-2', icon: '🧋', label: 'Kopi/Jajan', amount: 12000, category: 'hiburan', bgLight: 'bg-amber-100' },
-    { id: 'qp-3', icon: '💧', label: 'Galon', amount: 6000, category: 'harian', bgLight: 'bg-sky-100' },
-    { id: 'qp-4', icon: '🧺', label: 'Laundry', amount: 18000, category: 'harian', bgLight: 'bg-indigo-100' },
-    { id: 'qp-5', icon: '🛵', label: 'Transport', amount: 15000, category: 'harian', bgLight: 'bg-teal-100' }
-  ],
-  categories: {
-    makan: { name: 'Makan & Minum', icon: '🍛', limit: 0, color: '#f97316', bgLight: 'bg-orange-100' },
-    tagihan: { name: 'Tagihan Kost & WiFi', icon: '🏠', limit: 0, color: '#0ea5e9', bgLight: 'bg-sky-100' },
-    harian: { name: 'Kebutuhan Harian & Laundry', icon: '🧺', limit: 0, color: '#6366f1', bgLight: 'bg-indigo-100' },
-    tabungan: { name: 'Dana Darurat', icon: '💰', limit: 0, color: '#10b981', bgLight: 'bg-emerald-100' },
-    hiburan: { name: 'Jajan & Hiburan', icon: '🧋', limit: 0, color: '#f59e0b', bgLight: 'bg-amber-100' },
-    lainlain: { name: 'Lain-lain', icon: '📦', limit: 0, color: '#64748b', bgLight: 'bg-slate-200' }
-  },
-  wallets: [
-    { id: 'w-1', name: 'Rekening Utama (Kiriman)', type: 'bank', icon: '🏦', balance: 0 },
-    { id: 'w-2', name: 'E-Wallet / QRIS Jajan', type: 'ewallet', icon: '📱', balance: 0 },
-    { id: 'w-3', name: 'Dompet Tunai Kost', type: 'cash', icon: '💵', balance: 0 }
-  ],
-  transactions: [],
-  bills: [],
-  tips: [
-    '💡 Masak nasi di rice cooker kamar lalu beli sayur + lauk di warteg bisa menghemat hingga Rp 300.000 sebulan!',
-    '💡 Bawa botol minum sendiri dari galon kost saat ke kampus daripada beli minuman kemasan tiap hari.',
-    '💡 Cuci baju harian sendiri dan gunakan jasa laundry hanya untuk sprei, jaket, atau saat musim hujan.',
-    '💡 Pisahkan langsung uang bayar kost & WiFi di awal bulan agar tidak terpakai untuk jajan impulsif.',
-    '💡 Manfaatkan promo makan siang atau masak bareng teman satu kost untuk patungan bahan makanan.'
-  ]
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {
+  getFirestore,
+  doc,
+  getDoc,
+  setDoc,
+  onSnapshot
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// ----------------------------------------------------------------------------
+// 1. KONFIGURASI CLOUD DATABASE (FIREBASE FIRESTORE)
+// Ganti objek di bawah ini dengan konfigurasi Firebase Project Anda agar
+// 100% sinkron real-time lintas Laptop & HP dari mana saja.
+// Selama belum diisi, aplikasi otomatis berjalan menggunakan Sinkronisasi Lokal
+// & siap langsung aktif ke Cloud begitu kredensial diisi.
+// ----------------------------------------------------------------------------
+const FIREBASE_CONFIG = {
+  apiKey: "",
+  authDomain: "",
+  projectId: "",
+  storageBucket: "",
+  messagingSenderId: "",
+  appId: ""
 };
 
-let selectedChartCategory = null;
-let currentPdfBlobUrl = null;
+const IS_CLOUD_CONFIGURED = Boolean(
+  FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.projectId
+);
 
-// Variabel koneksi Firebase Cloud Database
 let db = null;
-let auth = null;
-let isCloudReady = false;
-let isApplyingRemoteSnapshot = false;
-let unsubscribeUserState = null;
-const appId = typeof __app_id !== 'undefined' ? __app_id : 'gurukos-default-app';
+let unsubscribeSnapshot = null;
 
-function updateDbStatusBadge(status, label) {
-  const badge = document.getElementById('db-status-badge');
-  const dot = document.getElementById('db-status-dot');
-  const text = document.getElementById('db-status-text');
-  if (!badge || !dot || !text) return;
-
-  text.textContent = label;
-  if (status === 'connected') {
-    badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200';
-    dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-500';
-  } else if (status === 'error') {
-    badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200';
-    dot.className = 'w-1.5 h-1.5 rounded-full bg-rose-500';
-  } else {
-    badge.className = 'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200';
-    dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse';
-  }
-}
-
-// Hashing Kata Sandi dengan SHA-256 (Web Crypto API) + Fallback aman jika non-HTTPS
-async function hashPassword(plainText) {
-  const salted = 'gurukos_salt_2026_' + plainText;
+if (IS_CLOUD_CONFIGURED) {
   try {
-    if (window.crypto && window.crypto.subtle) {
-      const encoder = new TextEncoder();
-      const data = encoder.encode(salted);
-      const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-      const hashArray = Array.from(new Uint8Array(hashBuffer));
-      return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-    }
-  } catch (e) {
-    // Fallback hash sederhana jika Web Crypto tidak tersedia
+    const firebaseApp = initializeApp(FIREBASE_CONFIG);
+    db = getFirestore(firebaseApp);
+  } catch (err) {
+    console.error("Gagal inisialisasi Firebase:", err);
   }
-  let hash = 2166136261;
-  for (let i = 0; i < salted.length; i++) {
-    hash ^= salted.charCodeAt(i);
-    hash += (hash << 1) + (hash << 4) + (hash << 7) + (hash << 8) + (hash << 24);
-  }
-  return 'gk_' + (hash >>> 0).toString(16).padStart(8, '0');
 }
 
-function createAccountDocId(emailStr) {
-  return 'acc_' + emailStr.toLowerCase().trim().replace(/[^a-z0-9]/g, '_');
-}
+// ----------------------------------------------------------------------------
+// 2. DATA DEFAULT & STATE APLIKASI
+// ----------------------------------------------------------------------------
+const CATEGORY_META = {
+  makan: { label: "Makan & Minum", icon: "🍛", color: "#009E60" },
+  tagihan: { label: "Tagihan Kost & WiFi", icon: "🏠", color: "#0D9488" },
+  harian: { label: "Kebutuhan Harian & Laundry", icon: "🧺", color: "#0284C7" },
+  tabungan: { label: "Dana Darurat", icon: "💰", color: "#F59E0B" },
+  hiburan: { label: "Jajan & Hiburan", icon: "🧋", color: "#EC4899" },
+  lainlain: { label: "Lain-lain", icon: "📦", color: "#64748B" }
+};
 
-function buildSerializableUserState() {
+const HEMAT_TIPS = [
+  "💡 Masak nasi di rice cooker kamar lalu beli sayur + lauk di warteg bisa menghemat hingga Rp 300.000 sebulan!",
+  "💧 Isi ulang galon air minum di depot sekitar kost jauh lebih hemat dibanding beli air mineral botol setiap hari.",
+  "🧺 Kumpulkan cucian hingga 3–4 kg sebelum ke laundry kiloan agar tidak kena tarif minimum.",
+  "📶 Patungan WiFi kamar sebelah bisa memangkas biaya internet bulanan hingga 50%.",
+  "🛡️ Aktifkan Mode Tanggal Tua saat sisa hari kiriman tinggal 7 hari lagi agar 20% saldo tetap aman."
+];
+
+function createDefaultUserData(profile = {}) {
   return {
-    accountId: state.accountId,
-    userName: state.userName,
-    userEmail: state.userEmail,
-    kostName: state.kostName,
-    campusName: state.campusName,
-    daysUntilPayday: state.daysUntilPayday,
-    tanggalTuaMode: state.tanggalTuaMode,
-    quickPresets: state.quickPresets,
-    categories: state.categories,
-    wallets: state.wallets,
-    transactions: state.transactions,
-    bills: state.bills,
-    updatedAt: new Date().toISOString()
-  };
-}
-
-function applyUserStateData(data) {
-  if (!data || typeof data !== 'object') return;
-  if (data.userName) state.userName = data.userName;
-  if (data.userEmail) state.userEmail = data.userEmail;
-  if (data.kostName) state.kostName = data.kostName;
-  if (data.campusName) state.campusName = data.campusName;
-  if (typeof data.daysUntilPayday === 'number') state.daysUntilPayday = data.daysUntilPayday;
-  if (typeof data.tanggalTuaMode === 'boolean') state.tanggalTuaMode = data.tanggalTuaMode;
-  if (Array.isArray(data.quickPresets)) state.quickPresets = data.quickPresets;
-  if (data.categories && typeof data.categories === 'object') {
-    Object.keys(state.categories).forEach(k => {
-      if (data.categories[k]) {
-        state.categories[k] = { ...state.categories[k], ...data.categories[k] };
-      }
-    });
-  }
-  if (Array.isArray(data.wallets)) state.wallets = data.wallets;
-  if (Array.isArray(data.transactions)) state.transactions = data.transactions;
-  if (Array.isArray(data.bills)) state.bills = data.bills;
-}
-
-function resetUserStateToBlank() {
-  state.kostName = 'Kost Melati • Kamar B-04';
-  state.campusName = 'Universitas Negeri';
-  state.daysUntilPayday = 30;
-  state.tanggalTuaMode = false;
-  state.transactions = [];
-  state.bills = [];
-  Object.keys(state.categories).forEach(k => { state.categories[k].limit = 0; });
-  state.wallets = [
-    { id: 'w-1', name: 'Rekening Utama (Kiriman)', type: 'bank', icon: '🏦', balance: 0 },
-    { id: 'w-2', name: 'E-Wallet / QRIS Jajan', type: 'ewallet', icon: '📱', balance: 0 },
-    { id: 'w-3', name: 'Dompet Tunai Kost', type: 'cash', icon: '💵', balance: 0 }
-  ];
-}
-
-async function saveStateToCloud() {
-  if (!state.isLoggedIn || !state.accountId) return;
-  if (isApplyingRemoteSnapshot) return;
-
-  try {
-    localStorage.setItem('gurukos_state_' + state.accountId, JSON.stringify(buildSerializableUserState()));
-  } catch (e) {
-    // Abaikan jika penyimpanan lokal dibatasi
-  }
-
-  if (!isCloudReady || !db || !auth?.currentUser) return;
-
-  try {
-    const userStateRef = doc(db, 'artifacts', appId, 'public', 'data', 'user_states', state.accountId);
-    await setDoc(userStateRef, buildSerializableUserState(), { merge: true });
-  } catch (err) {
-    console.error('Gagal menyinkronkan ke database:', err);
-  }
-}
-
-function subscribeToUserCloudState(accountId) {
-  if (unsubscribeUserState) {
-    unsubscribeUserState();
-    unsubscribeUserState = null;
-  }
-  if (!isCloudReady || !db || !auth?.currentUser || !accountId) return;
-
-  const userStateRef = doc(db, 'artifacts', appId, 'public', 'data', 'user_states', accountId);
-  unsubscribeUserState = onSnapshot(
-    userStateRef,
-    (docSnap) => {
-      if (docSnap.exists()) {
-        isApplyingRemoteSnapshot = true;
-        applyUserStateData(docSnap.data());
-        renderAll();
-        isApplyingRemoteSnapshot = false;
-      }
+    profile: {
+      name: profile.name || "Gusti Aldi",
+      email: profile.email || "gusti.aldi@gurukos.id",
+      passwordHash: profile.passwordHash || "",
+      kost: profile.kost || "Kost Melati • Kamar B-04",
+      campus: profile.campus || "Universitas Negeri"
     },
-    (error) => {
-      console.error('Error listener database:', error);
-    }
-  );
+    settings: {
+      daysRemaining: 30,
+      tanggalTuaMode: false,
+      hideBalance: false
+    },
+    wallets: [
+      { id: "w-cash", name: "Dompet Tunai", type: "cash", balance: 0 },
+      { id: "w-bank", name: "Rekening Kost", type: "bank", balance: 0 },
+      { id: "w-ewallet", name: "E-Wallet / QRIS", type: "ewallet", balance: 0 }
+    ],
+    budgets: {
+      makan: 900000,
+      tagihan: 850000,
+      harian: 250000,
+      tabungan: 200000,
+      hiburan: 150000,
+      lainlain: 150000
+    },
+    quickPresets: [
+      { id: "qp-1", icon: "🍛", label: "Makan Warteg", amount: 15000, category: "makan" },
+      { id: "qp-2", icon: "🧋", label: "Kopi / Es Teh", amount: 8000, category: "hiburan" },
+      { id: "qp-3", icon: "💧", label: "Isi Galon", amount: 6000, category: "harian" },
+      { id: "qp-4", icon: "🧺", label: "Laundry", amount: 20000, category: "harian" },
+      { id: "qp-5", icon: "🛵", label: "Bensin / Ojek", amount: 15000, category: "lainlain" }
+    ],
+    bills: [
+      { id: "b-1", icon: "🏠", title: "Sewa Kamar Kost", amount: 850000, due: "Tgl 25 Tiap Bulan", category: "tagihan", paid: false },
+      { id: "b-2", icon: "📶", title: "Patungan WiFi Kost", amount: 75000, due: "Tgl 10 Tiap Bulan", category: "tagihan", paid: false },
+      { id: "b-3", icon: "⚡", title: "Token Listrik Kamar", amount: 50000, due: "Sesuai Pemakaian", category: "tagihan", paid: false }
+    ],
+    transactions: [],
+    updatedAt: Date.now()
+  };
 }
 
-function withTimeout(promise, ms = 4000) {
-  return Promise.race([
-    promise,
-    new Promise((_, reject) => setTimeout(() => reject(new Error('DB_TIMEOUT')), ms))
-  ]);
+let isRegisterMode = false;
+let currentUserKey = null;
+let appState = createDefaultUserData();
+let currentTab = "beranda";
+let currentTxFilter = "all";
+let currentTxType = "expense";
+let currentMutationFilter = "all";
+let selectedChartCategory = null;
+let quickPresetEditMode = false;
+let billEditMode = false;
+let currentTipIdx = 0;
+let lastGeneratedPdfBlobUrl = null;
+
+// ----------------------------------------------------------------------------
+// 3. UTILITAS FORMAT, HASHING & TOAST
+// ----------------------------------------------------------------------------
+function formatRupiah(num) {
+  const n = Math.round(Number(num) || 0);
+  return "Rp " + n.toLocaleString("id-ID");
 }
 
-async function initCloudDatabase() {
-  const restoreFromLocalSession = () => {
-    try {
-      const localActiveId = localStorage.getItem('gurukos_active_session');
-      if (localActiveId) {
-        const rawState = localStorage.getItem('gurukos_state_' + localActiveId);
-        if (rawState) {
-          state.accountId = localActiveId;
-          state.isLoggedIn = true;
-          applyUserStateData(JSON.parse(rawState));
-          enterMainApp(true);
-          return true;
-        }
-      }
-    } catch (localErr) {
-      // Abaikan jika localStorage dibatasi
-    }
-    return false;
+function normalizeUserKey(emailOrUsername) {
+  return String(emailOrUsername || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9@._-]/g, "_");
+}
+
+async function hashPasswordSHA256(plainText) {
+  const encoder = new TextEncoder();
+  const data = encoder.encode("gurukos_salt_2026::" + plainText);
+  const hashBuffer = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function showToast(message, type = "success") {
+  const container = document.getElementById("toast-container");
+  if (!container) return;
+
+  const styles = {
+    success: "bg-navy-900 text-white border-emerald-400/50",
+    error: "bg-rose-600 text-white border-rose-300/50",
+    warning: "bg-amber-500 text-navy-900 border-amber-200"
   };
 
-  try {
-    if (typeof __firebase_config === 'undefined' || !__firebase_config) {
-      isCloudReady = false;
-      updateDbStatusBadge('connected', 'Penyimpanan Lokal Siap');
-      restoreFromLocalSession();
-      return;
-    }
+  const toast = document.createElement("div");
+  toast.className = `px-4 py-2.5 rounded-2xl border shadow-lg text-xs font-extrabold flex items-center justify-between gap-2 transition-all duration-300 ${styles[type] || styles.success}`;
+  toast.innerHTML = `<span>${message}</span>`;
+  container.appendChild(toast);
 
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      isCloudReady = false;
-      updateDbStatusBadge('connected', 'Mode Offline • Lokal');
-      restoreFromLocalSession();
-      return;
-    }
-
-    const firebaseConfig = JSON.parse(__firebase_config);
-    const app = initializeApp(firebaseConfig);
-    auth = getAuth(app);
-    db = getFirestore(app);
-
-    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-      await withTimeout(signInWithCustomToken(auth, __initial_auth_token), 4500);
-    } else {
-      await withTimeout(signInAnonymously(auth), 4500);
-    }
-
-    isCloudReady = true;
-    updateDbStatusBadge('connected', 'Cloud DB Terhubung');
-
-    if (auth.currentUser) {
-      try {
-        const sessionRef = doc(db, 'artifacts', appId, 'users', auth.currentUser.uid, 'session', 'active');
-        const sessionSnap = await withTimeout(getDoc(sessionRef), 4000);
-        if (sessionSnap.exists() && sessionSnap.data().accountId) {
-          const savedAccId = sessionSnap.data().accountId;
-          const userStateRef = doc(db, 'artifacts', appId, 'public', 'data', 'user_states', savedAccId);
-          const stateSnap = await withTimeout(getDoc(userStateRef), 4000);
-          if (stateSnap.exists()) {
-            state.accountId = savedAccId;
-            state.isLoggedIn = true;
-            applyUserStateData(stateSnap.data());
-            subscribeToUserCloudState(savedAccId);
-            enterMainApp(true);
-            return;
-          }
-        }
-      } catch (readErr) {
-        updateDbStatusBadge('connected', 'Penyimpanan Lokal Aktif');
-        if (restoreFromLocalSession()) return;
-      }
-    }
-  } catch (err) {
-    isCloudReady = false;
-    updateDbStatusBadge('connected', 'Penyimpanan Lokal Siap');
-    restoreFromLocalSession();
-  }
-}
-
-function setupPWAInstall() {
-  try {
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 512;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      const grad = ctx.createLinearGradient(0, 0, 512, 512);
-      grad.addColorStop(0, '#0A2240');
-      grad.addColorStop(0.55, '#0D9488');
-      grad.addColorStop(1, '#009E60');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 512, 512);
-
-      ctx.fillStyle = '#F59E0B';
-      ctx.beginPath();
-      ctx.arc(365, 130, 48, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '900 130px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('GR', 256, 265);
-
-      ctx.fillStyle = '#FDE68A';
-      ctx.font = '800 44px sans-serif';
-      ctx.fillText('GuRu Kos', 256, 385);
-
-      const iconDataUrl = canvas.toDataURL('image/png');
-      const appleIcon = document.createElement('link');
-      appleIcon.rel = 'apple-touch-icon';
-      appleIcon.href = iconDataUrl;
-      document.head.appendChild(appleIcon);
-
-      const manifest = {
-        name: 'GuRu Kos — BY GUSTI ALDI ROMADHONI',
-        short_name: 'GuRu Kos',
-        start_url: '.',
-        display: 'standalone',
-        background_color: '#eaf5f1',
-        theme_color: '#009E60',
-        icons: [
-          { src: iconDataUrl, sizes: '512x512', type: 'image/png' }
-        ]
-      };
-      const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/json' });
-      const manifestLink = document.createElement('link');
-      manifestLink.rel = 'manifest';
-      manifestLink.href = URL.createObjectURL(manifestBlob);
-      document.head.appendChild(manifestLink);
-    }
-  } catch (e) {
-    // Lewati jika environment membatasi blob manifest
-  }
-}
-
-function exportBackupJSON() {
-  try {
-    const dataStr = JSON.stringify(state, null, 2);
-    const blob = new Blob([dataStr], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Backup-GuRuKos-${state.userName.replace(/\s+/g, '_')}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    showToast('File cadangan data (.json) disiapkan!');
-  } catch (e) {
-    showToast('Gagal membuat file cadangan', 'error');
-  }
-}
-
-function importBackupJSON(event) {
-  const file = event.target.files && event.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = function (e) {
-    try {
-      const parsed = JSON.parse(e.target.result);
-      if (parsed && typeof parsed === 'object' && Array.isArray(parsed.transactions)) {
-        Object.assign(state, parsed);
-        renderAll();
-        showToast('Data cadangan berhasil dipulihkan!');
-      } else {
-        showToast('Format file cadangan tidak sesuai', 'error');
-      }
-    } catch (err) {
-      showToast('File cadangan rusak atau tidak valid', 'error');
-    }
-  };
-  reader.readAsText(file);
-}
-
-// -----------------------------------------------------------------------
-// HELPER UMUM & FORMATTER
-// -----------------------------------------------------------------------
-function formatRupiah(amount) {
-  const num = Math.round(Number(amount) || 0);
-  const prefix = num < 0 ? '-Rp ' : 'Rp ';
-  return prefix + Math.abs(num).toLocaleString('id-ID');
-}
-
-function escapeHtml(text) {
-  return String(text ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function getTodayFormatted() {
-  const now = new Date();
-  return now.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
-}
-
-function getCurrentTimeFormatted() {
-  const now = new Date();
-  return now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+  setTimeout(() => {
+    toast.style.opacity = "0";
+    toast.style.transform = "translateY(-8px)";
+    setTimeout(() => toast.remove(), 300);
+  }, 2800);
 }
 
 function refreshIcons() {
-  if (window.lucide && typeof window.lucide.createIcons === 'function') {
+  if (window.lucide && typeof window.lucide.createIcons === "function") {
     window.lucide.createIcons();
   }
 }
 
-function showToast(message, type = 'success') {
-  const container = document.getElementById('toast-container');
-  if (!container) return;
+// ----------------------------------------------------------------------------
+// 4. SINKRONISASI 1 DATABASE CLOUD (FIRESTORE + LOCAL MIRROR)
+// ----------------------------------------------------------------------------
+function updateDbStatusUI(status, labelText) {
+  const badge = document.getElementById("db-status-badge");
+  const dot = document.getElementById("db-status-dot");
+  const text = document.getElementById("db-status-text");
 
-  const colors = {
-    success: 'bg-navy-900 text-white border-emerald-400/50',
-    warning: 'bg-amber-500 text-navy-900 border-amber-300',
-    error: 'bg-rose-600 text-white border-rose-400'
-  };
+  const headerDot = document.getElementById("header-sync-dot");
+  const headerLabel = document.getElementById("header-sync-label");
+  const accountBadge = document.getElementById("cloud-sync-badge");
+  const accountSub = document.getElementById("cloud-sync-subtitle");
 
-  const toast = document.createElement('div');
-  toast.className = `${colors[type] || colors.success} px-4 py-2.5 rounded-2xl shadow-xl border text-xs font-extrabold flex items-center justify-between gap-2 animate-tab pointer-events-auto`;
-  toast.innerHTML = `<span>${escapeHtml(message)}</span>`;
-  container.appendChild(toast);
+  if (text) text.textContent = labelText;
 
-  setTimeout(() => {
-    toast.style.opacity = '0';
-    toast.style.transition = 'opacity 0.25s ease';
-    setTimeout(() => toast.remove(), 260);
-  }, 2800);
-}
-
-function closeModal(modalId) {
-  const modal = document.getElementById(modalId);
-  if (modal) modal.classList.add('hidden');
-}
-
-// -----------------------------------------------------------------------
-// AUTENTIKASI: LOGIN, DAFTAR AKUN & LOGOUT
-// -----------------------------------------------------------------------
-function wipeAuthFieldsOnce() {
-  const authForm = document.getElementById('auth-form');
-  if (authForm) authForm.reset();
-
-  const uniqueStamp = Date.now() + '_' + Math.random().toString(36).slice(2, 6);
-  const nameInput = document.getElementById('auth-name');
-  const emailInput = document.getElementById('auth-email');
-  const passInput = document.getElementById('auth-password');
-
-  [nameInput, emailInput, passInput].forEach((el, idx) => {
-    if (!el) return;
-    el.value = '';
-    el.defaultValue = '';
-    el.setAttribute('name', `gk_field_${idx}_${uniqueStamp}`);
-    el.removeAttribute('readonly');
-  });
-
-  if (passInput) {
-    passInput.type = 'password';
-  }
-
-  const eyeIcon = document.getElementById('auth-pass-eye');
-  if (eyeIcon) {
-    eyeIcon.setAttribute('data-lucide', 'eye');
+  if (status === "connected") {
+    if (badge) badge.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200";
+    if (dot) dot.className = "w-1.5 h-1.5 rounded-full bg-emerald-500";
+    if (headerDot) headerDot.className = "w-1.5 h-1.5 rounded-full bg-emerald-400";
+    if (headerLabel) headerLabel.textContent = "Cloud Live";
+    if (accountBadge) accountBadge.textContent = "Cloud Live";
+    if (accountSub) accountSub.textContent = "Terhubung 1 Database Cloud (Laptop & HP)";
+  } else if (status === "syncing") {
+    if (dot) dot.className = "w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping";
+    if (headerDot) headerDot.className = "w-1.5 h-1.5 rounded-full bg-gold-400 animate-ping";
+    if (headerLabel) headerLabel.textContent = "Sync...";
+  } else {
+    if (badge) badge.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-teal-50 text-teal-700 border border-teal-200";
+    if (dot) dot.className = "w-1.5 h-1.5 rounded-full bg-teal-500";
+    if (headerDot) headerDot.className = "w-1.5 h-1.5 rounded-full bg-gold-400";
+    if (headerLabel) headerLabel.textContent = "Lokal Sync";
+    if (accountBadge) accountBadge.textContent = "Mode Lokal";
+    if (accountSub) accountSub.textContent = "Siap dihubungkan ke Firebase Cloud (Laptop & HP)";
   }
 }
 
-function clearAuthFormFields() {
-  wipeAuthFieldsOnce();
+function getLocalStorageKey(userKey) {
+  return `gurukos_db_v1_${userKey}`;
 }
 
-function toggleAuthPassword() {
-  const passInput = document.getElementById('auth-password');
-  const eyeIcon = document.getElementById('auth-pass-eye');
-  if (!passInput) return;
-
-  const isHidden = passInput.type === 'password';
-  passInput.type = isHidden ? 'text' : 'password';
-  if (eyeIcon) {
-    eyeIcon.setAttribute('data-lucide', isHidden ? 'eye-off' : 'eye');
-    refreshIcons();
-  }
-}
-
-function toggleAuthMode() {
-  state.authMode = state.authMode === 'login' ? 'register' : 'login';
-  syncAuthModeUI();
-}
-
-function syncAuthModeUI() {
-  const isRegister = state.authMode === 'register';
-
-  clearAuthFormFields();
-
-  const titleEl = document.getElementById('auth-form-title');
-  const subEl = document.getElementById('auth-form-subtitle');
-  const headerIcon = document.getElementById('auth-header-icon');
-  const nameGroup = document.getElementById('auth-name-group');
-  const nameInput = document.getElementById('auth-name');
-  const submitBtn = document.getElementById('auth-submit-btn');
-  const dividerText = document.getElementById('auth-divider-text');
-  const switchLabel = document.getElementById('auth-switch-label');
-  const switchIcon = document.getElementById('auth-switch-icon');
-
-  if (titleEl) titleEl.textContent = isRegister ? 'Buat Akun Baru' : 'Masuk ke Akun';
-  if (subEl) {
-    subEl.textContent = isRegister
-      ? 'Daftarkan identitas penghuni kost untuk menyimpan data'
-      : 'Masuk dengan email/username yang sudah terdaftar';
-  }
-  if (headerIcon) headerIcon.setAttribute('data-lucide', isRegister ? 'user-plus' : 'shield-check');
-  if (nameGroup) nameGroup.classList.toggle('hidden', !isRegister);
-  if (nameInput) nameInput.required = isRegister;
-  if (submitBtn) {
-    submitBtn.innerHTML = isRegister
-      ? '<span>Daftar & Masuk Aplikasi</span><i data-lucide="arrow-right" class="w-4 h-4"></i>'
-      : '<span>Masuk ke Aplikasi</span><i data-lucide="arrow-right" class="w-4 h-4"></i>';
-  }
-  if (dividerText) dividerText.textContent = isRegister ? 'Sudah memiliki akun?' : 'Belum punya akun?';
-  if (switchLabel) switchLabel.textContent = isRegister ? 'Masuk ke Akun' : 'Daftar Akun';
-  if (switchIcon) switchIcon.setAttribute('data-lucide', isRegister ? 'log-in' : 'user-plus');
-
-  refreshIcons();
-}
-
-function enterMainApp(silent = false) {
-  const authScreen = document.getElementById('auth-screen');
-  const mainApp = document.getElementById('main-app');
-
-  clearAuthFormFields();
-
-  if (authScreen) authScreen.classList.add('hidden');
-  if (mainApp) mainApp.classList.remove('hidden');
-
-  switchTab('beranda');
-  renderAll();
-
-  if (!silent) {
-    showToast(`Selamat datang, ${state.userName}!`);
-  }
-}
-
-async function handleAuthSubmit(event) {
-  event.preventDefault();
-  const nameVal = (document.getElementById('auth-name')?.value || '').trim();
-  const emailVal = (document.getElementById('auth-email')?.value || '').trim();
-  const passVal = document.getElementById('auth-password')?.value || '';
-
-  if (!emailVal || !passVal) {
-    showToast('Email/username dan kata sandi wajib diisi!', 'error');
-    return;
-  }
-
-  if (state.authMode === 'register' && !nameVal) {
-    showToast('Nama panggilan/lengkap wajib diisi saat mendaftar!', 'error');
-    return;
-  }
-
-  const submitBtn = document.getElementById('auth-submit-btn');
-  const originalBtnHtml = submitBtn ? submitBtn.innerHTML : '';
-  if (submitBtn) {
-    submitBtn.disabled = true;
-    submitBtn.innerHTML = '<span>Memproses...</span>';
-  }
-
-  try {
-    const accountId = createAccountDocId(emailVal);
-    const passHash = await hashPassword(passVal);
-
-    if (isCloudReady && db && auth?.currentUser) {
-      try {
-        const accountRef = doc(db, 'artifacts', appId, 'public', 'data', 'accounts', accountId);
-        const accountSnap = await withTimeout(getDoc(accountRef), 4500);
-
-        if (state.authMode === 'register') {
-          if (accountSnap.exists()) {
-            showToast('Email atau username sudah terdaftar! Silakan masuk.', 'error');
-            return;
-          }
-
-          await withTimeout(setDoc(accountRef, {
-            accountId,
-            userName: nameVal,
-            userEmail: emailVal,
-            passwordHash: passHash,
-            createdAt: new Date().toISOString()
-          }), 4500);
-
-          state.accountId = accountId;
-          state.userName = nameVal;
-          state.userEmail = emailVal;
-          resetUserStateToBlank();
-          state.isLoggedIn = true;
-
-          await saveStateToCloud();
-          const sessionRef = doc(db, 'artifacts', appId, 'users', auth.currentUser.uid, 'session', 'active');
-          await withTimeout(setDoc(sessionRef, { accountId, updatedAt: new Date().toISOString() }), 4000);
-
-          subscribeToUserCloudState(accountId);
-          enterMainApp(true);
-          showToast('Akun baru berhasil dibuat & tersimpan di database!');
-        } else {
-          if (!accountSnap.exists()) {
-            showToast('Akun belum terdaftar! Silakan klik "Daftar Akun" terlebih dahulu.', 'error');
-            return;
-          }
-
-          const accData = accountSnap.data();
-          if (accData.passwordHash !== passHash) {
-            showToast('Kata sandi salah! Periksa kembali kata sandi Anda.', 'error');
-            return;
-          }
-
-          state.accountId = accountId;
-          state.userName = accData.userName || emailVal.split('@')[0];
-          state.userEmail = accData.userEmail || emailVal;
-          state.isLoggedIn = true;
-
-          const userStateRef = doc(db, 'artifacts', appId, 'public', 'data', 'user_states', accountId);
-          const stateSnap = await withTimeout(getDoc(userStateRef), 4500);
-          if (stateSnap.exists()) {
-            applyUserStateData(stateSnap.data());
-          } else {
-            resetUserStateToBlank();
-            await saveStateToCloud();
-          }
-
-          const sessionRef = doc(db, 'artifacts', appId, 'users', auth.currentUser.uid, 'session', 'active');
-          await withTimeout(setDoc(sessionRef, { accountId, updatedAt: new Date().toISOString() }), 4000);
-
-          subscribeToUserCloudState(accountId);
-          enterMainApp();
-        }
-        return;
-      } catch (err) {
-        console.error('Error autentikasi cloud, beralih ke lokal:', err);
-        isCloudReady = false;
-        updateDbStatusBadge('connected', 'Penyimpanan Lokal Siap');
-      }
-    }
-
-    // Mode penyimpanan lokal (langsung jalan tanpa menunggu server cloud)
-    const localAccounts = JSON.parse(localStorage.getItem('gurukos_accounts_local') || '{}');
-    if (state.authMode === 'register') {
-      if (localAccounts[accountId]) {
-        showToast('Email atau username sudah terdaftar di perangkat ini!', 'error');
-        return;
-      }
-      localAccounts[accountId] = {
-        accountId,
-        userName: nameVal,
-        userEmail: emailVal,
-        passwordHash: passHash
-      };
-      localStorage.setItem('gurukos_accounts_local', JSON.stringify(localAccounts));
-
-      state.accountId = accountId;
-      state.userName = nameVal;
-      state.userEmail = emailVal;
-      resetUserStateToBlank();
-      state.isLoggedIn = true;
-
-      localStorage.setItem('gurukos_state_' + accountId, JSON.stringify(buildSerializableUserState()));
-      localStorage.setItem('gurukos_active_session', accountId);
-      enterMainApp(true);
-      showToast('Akun baru berhasil dibuat di perangkat!');
-    } else {
-      const existingLocal = localAccounts[accountId];
-      if (!existingLocal) {
-        showToast('Akun belum terdaftar! Klik "Daftar Akun" untuk membuat akun baru.', 'error');
-        return;
-      }
-      if (existingLocal.passwordHash !== passHash) {
-        showToast('Kata sandi salah!', 'error');
-        return;
-      }
-
-      state.accountId = accountId;
-      state.userName = existingLocal.userName;
-      state.userEmail = existingLocal.userEmail;
-      state.isLoggedIn = true;
-
-      const savedLocalState = localStorage.getItem('gurukos_state_' + accountId);
-      if (savedLocalState) {
-        applyUserStateData(JSON.parse(savedLocalState));
-      } else {
-        resetUserStateToBlank();
-      }
-      localStorage.setItem('gurukos_active_session', accountId);
-      enterMainApp();
-    }
-  } catch (localErr) {
-    console.error('Auth error:', localErr);
-    showToast('Terjadi kesalahan saat memproses akun. Pastikan browser mengizinkan penyimpanan.', 'error');
-  } finally {
-    if (submitBtn) {
-      submitBtn.disabled = false;
-      submitBtn.innerHTML = originalBtnHtml;
-      refreshIcons();
-    }
-  }
-}
-
-async function logoutApp() {
-  if (unsubscribeUserState) {
-    unsubscribeUserState();
-    unsubscribeUserState = null;
-  }
-
-  if (isCloudReady && db && auth?.currentUser) {
+async function fetchUserRecord(userKey) {
+  if (db) {
     try {
-      const sessionRef = doc(db, 'artifacts', appId, 'users', auth.currentUser.uid, 'session', 'active');
-      await withTimeout(setDoc(sessionRef, { accountId: '' }), 3000);
-    } catch (e) {
-      // Abaikan jika offline
-    }
-  }
-
-  try {
-    localStorage.removeItem('gurukos_active_session');
-  } catch (e) {
-    // Abaikan
-  }
-
-  state.isLoggedIn = false;
-  state.accountId = '';
-  state.authMode = 'login';
-  syncAuthModeUI();
-
-  const authScreen = document.getElementById('auth-screen');
-  const mainApp = document.getElementById('main-app');
-  if (mainApp) mainApp.classList.add('hidden');
-  if (authScreen) authScreen.classList.remove('hidden');
-
-  refreshIcons();
-  showToast('Berhasil keluar ke halaman masuk akun.');
-}
-
-// -----------------------------------------------------------------------
-// NAVIGASI TAB UTAMA
-// -----------------------------------------------------------------------
-function switchTab(tabName) {
-  const tabs = ['beranda', 'anggaran', 'akun', 'tagihan', 'laporan'];
-  tabs.forEach(t => {
-    const section = document.getElementById(`tab-${t}`);
-    const navBtn = document.getElementById(`nav-${t}`);
-    if (section) {
-      section.classList.toggle('hidden', t !== tabName);
-    }
-    if (navBtn) {
-      if (t === tabName) {
-        navBtn.className = 'nav-btn flex flex-col items-center gap-1 py-1.5 px-2 rounded-xl text-emerald-600 font-extrabold transition relative';
-      } else {
-        navBtn.className = 'nav-btn flex flex-col items-center gap-1 py-1.5 px-2 rounded-xl text-slate-400 hover:text-navy-900 font-semibold transition relative';
+      const snap = await getDoc(doc(db, "gurukos_users", userKey));
+      if (snap.exists()) {
+        const remoteData = snap.data();
+        localStorage.setItem(getLocalStorageKey(userKey), JSON.stringify(remoteData));
+        return remoteData;
       }
-    }
-  });
-
-  const scrollArea = document.getElementById('main-scroll');
-  if (scrollArea) scrollArea.scrollTop = 0;
-  refreshIcons();
-}
-
-// -----------------------------------------------------------------------
-// KALKULASI FINANSIAL & RENDER TAB 1: BERANDA
-// -----------------------------------------------------------------------
-function getFinancialSummary() {
-  const totalIncome = state.transactions
-    .filter(t => t.type === 'income')
-    .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-
-  const totalExpense = state.transactions
-    .filter(t => t.type === 'expense')
-    .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-
-  const balance = totalIncome - totalExpense;
-  const days = Math.max(1, Number(state.daysUntilPayday) || 30);
-  const usableBalance = state.tanggalTuaMode ? Math.floor(balance * 0.8) : balance;
-  const dailySafe = usableBalance > 0 ? Math.floor(usableBalance / days) : 0;
-
-  const todayStr = getTodayFormatted();
-  const todaySpent = state.transactions
-    .filter(t => t.type === 'expense' && (t.isToday || t.date === todayStr))
-    .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-
-  return { totalIncome, totalExpense, balance, usableBalance, dailySafe, todaySpent, days };
-}
-
-function getCategorySpentMap() {
-  const map = {};
-  state.transactions.forEach(t => {
-    if (t.type === 'expense') {
-      const cat = t.category || 'lainlain';
-      map[cat] = (map[cat] || 0) + (Number(t.amount) || 0);
-    }
-  });
-  return map;
-}
-
-function toggleHideBalance() {
-  state.hideBalance = !state.hideBalance;
-  renderDashboard();
-  refreshIcons();
-}
-
-function renderDashboard() {
-  const { balance, dailySafe, todaySpent, days } = getFinancialSummary();
-
-  const greetingEl = document.getElementById('user-greeting');
-  const headerDaysEl = document.getElementById('header-days-badge');
-  const cardDaysEl = document.getElementById('card-days-pill');
-  const balEl = document.getElementById('total-balance-display');
-  const eyeEl = document.getElementById('eye-icon');
-  const dailySafeEl = document.getElementById('daily-safe-amount');
-  const dailyDaysHintEl = document.getElementById('daily-days-hint');
-  const statusPillEl = document.getElementById('daily-status-pill');
-  const todaySpentEl = document.getElementById('today-spent-text');
-  const todayRemEl = document.getElementById('today-rem-text');
-  const todayBarEl = document.getElementById('today-progress-bar');
-
-  if (greetingEl) greetingEl.textContent = `Halo, ${state.userName} 👋`;
-  if (headerDaysEl) headerDaysEl.textContent = `H-${days}`;
-  if (cardDaysEl) cardDaysEl.textContent = `H-${days} Kiriman`;
-
-  if (balEl) {
-    balEl.textContent = state.hideBalance ? 'Rp •••••••' : formatRupiah(balance);
-  }
-  if (eyeEl) {
-    eyeEl.setAttribute('data-lucide', state.hideBalance ? 'eye-off' : 'eye');
-  }
-
-  if (dailySafeEl) {
-    dailySafeEl.innerHTML = state.hideBalance
-      ? 'Rp ••••• <span class="text-xs font-medium text-emerald-100">/ hari</span>'
-      : `${formatRupiah(dailySafe)} <span class="text-xs font-medium text-emerald-100">/ hari</span>`;
-  }
-  if (dailyDaysHintEl) dailyDaysHintEl.textContent = `÷ ${days} hari`;
-
-  const todayRem = Math.max(0, dailySafe - todaySpent);
-  if (todaySpentEl) todaySpentEl.textContent = state.hideBalance ? 'Rp •••' : formatRupiah(todaySpent);
-  if (todayRemEl) todayRemEl.textContent = state.hideBalance ? 'Sisa Rp •••' : `Sisa ${formatRupiah(todayRem)}`;
-
-  const pct = dailySafe > 0 ? Math.min(100, Math.round((todaySpent / dailySafe) * 100)) : (todaySpent > 0 ? 100 : 0);
-  if (todayBarEl) {
-    todayBarEl.style.width = `${pct}%`;
-    todayBarEl.className = `h-full rounded-full transition-all duration-500 ${
-      pct >= 100 ? 'bg-rose-400' : pct >= 75 ? 'bg-amber-300' : 'bg-gold-400'
-    }`;
-  }
-
-  if (statusPillEl) {
-    if (balance <= 0) {
-      statusPillEl.textContent = 'Belum Ada Saldo';
-      statusPillEl.className = 'text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-white/20 text-emerald-50 border border-white/25';
-    } else if (todaySpent > dailySafe) {
-      statusPillEl.textContent = 'Over Jatah Hari Ini!';
-      statusPillEl.className = 'text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-rose-500/80 text-white border border-rose-300/50';
-    } else if (pct >= 75) {
-      statusPillEl.textContent = 'Mulai Waspada';
-      statusPillEl.className = 'text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-amber-400 text-navy-900';
-    } else {
-      statusPillEl.textContent = 'Aman Terkendali ✓';
-      statusPillEl.className = 'text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-400/25 text-emerald-100 border border-emerald-300/40';
+    } catch (err) {
+      console.warn("Gagal membaca dari Firestore, fallback ke lokal:", err);
     }
   }
-
-  renderQuickPresets();
-  renderTransactionList();
+  const raw = localStorage.getItem(getLocalStorageKey(userKey));
+  return raw ? JSON.parse(raw) : null;
 }
 
-// -----------------------------------------------------------------------
-// CATAT CEPAT 1-TAP
-// -----------------------------------------------------------------------
-function renderQuickPresets() {
-  const listEl = document.getElementById('quick-presets-list');
-  const editBtn = document.getElementById('qp-edit-toggle-btn');
-  const editIcon = document.getElementById('qp-edit-toggle-icon');
-  const editLabel = document.getElementById('qp-edit-toggle-label');
+async function persistState(silent = true) {
+  if (!currentUserKey) return;
+  appState.updatedAt = Date.now();
+  localStorage.setItem(getLocalStorageKey(currentUserKey), JSON.stringify(appState));
 
-  if (editBtn && editIcon && editLabel) {
-    if (state.isEditingQuickPresets) {
-      editBtn.className = 'h-7 px-2.5 rounded-xl bg-amber-500 text-navy-900 border border-amber-400 text-[11px] font-extrabold flex items-center gap-1 shadow-xs transition active:scale-95';
-      editIcon.setAttribute('data-lucide', 'check');
-      editLabel.textContent = 'Selesai';
-    } else {
-      editBtn.className = 'h-7 px-2.5 rounded-xl bg-white hover:bg-amber-50 text-navy-900 border border-slate-200/90 text-[11px] font-extrabold flex items-center gap-1 shadow-xs transition active:scale-95';
-      editIcon.setAttribute('data-lucide', 'pencil');
-      editLabel.textContent = 'Edit';
-    }
-  }
-
-  if (!listEl) return;
-
-  if (state.quickPresets.length === 0) {
-    listEl.innerHTML = `
-      <button type="button" onclick="openQuickPresetModal()" class="w-full py-4 rounded-2xl border border-dashed border-slate-300 bg-white/80 text-xs font-bold text-slate-500 hover:text-emerald-700 hover:border-emerald-400 transition">
-        + Tambah Pintasan Catat Cepat Pertama
-      </button>
-    `;
-    return;
-  }
-
-  listEl.innerHTML = state.quickPresets.map(qp => {
-    if (state.isEditingQuickPresets) {
-      return `
-        <div class="relative shrink-0 w-[92px] bg-amber-50/90 border-2 border-dashed border-amber-400 rounded-2xl p-2.5 flex flex-col items-center text-center shadow-2xs">
-          <button type="button" onclick="deleteQuickPreset('${qp.id}')" title="Hapus pintasan" class="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-rose-600 text-white text-[11px] font-black flex items-center justify-center shadow-sm">
-            −
-          </button>
-          <button type="button" onclick="openQuickPresetModal('${qp.id}')" class="w-full flex flex-col items-center">
-            <span class="w-10 h-10 rounded-xl ${qp.bgLight || 'bg-white'} flex items-center justify-center text-lg mb-1.5">${qp.icon}</span>
-            <span class="text-[11px] font-extrabold text-navy-900 truncate w-full">${escapeHtml(qp.label)}</span>
-            <span class="text-[10px] font-bold text-amber-700 mt-0.5">Ubah ✎</span>
-          </button>
-        </div>
-      `;
-    }
-
-    return `
-      <button type="button" onclick="triggerQuickPreset('${qp.id}')" class="shrink-0 w-[92px] bg-white hover:bg-emerald-50/70 border border-slate-200/80 rounded-2xl p-2.5 flex flex-col items-center text-center shadow-2xs transition active:scale-95">
-        <span class="w-10 h-10 rounded-xl ${qp.bgLight || 'bg-emerald-50'} flex items-center justify-center text-lg mb-1.5">${qp.icon}</span>
-        <span class="text-[11px] font-extrabold text-navy-900 truncate w-full">${escapeHtml(qp.label)}</span>
-        <span class="text-[10px] font-extrabold text-emerald-600 mt-0.5">${formatRupiah(qp.amount)}</span>
-      </button>
-    `;
-  }).join('');
-}
-
-function toggleQuickPresetEditMode() {
-  state.isEditingQuickPresets = !state.isEditingQuickPresets;
-  renderQuickPresets();
-  refreshIcons();
-}
-
-function triggerQuickPreset(qpId) {
-  const preset = state.quickPresets.find(q => q.id === qpId);
-  if (!preset) return;
-
-  state.transactions.unshift({
-    id: 'tx-' + Date.now(),
-    title: preset.label,
-    category: preset.category || 'lainlain',
-    type: 'expense',
-    amount: Number(preset.amount) || 0,
-    date: getTodayFormatted(),
-    time: getCurrentTimeFormatted(),
-    isToday: true
-  });
-
-  renderAll();
-  showToast(`${preset.icon} ${preset.label} (-${formatRupiah(preset.amount)}) dicatat!`);
-}
-
-function openQuickPresetModal(editId = null) {
-  const modal = document.getElementById('modal-quick-preset');
-  const titleEl = document.getElementById('qp-modal-title');
-  const idInput = document.getElementById('qp-edit-id');
-  const labelInput = document.getElementById('qp-label-input');
-  const amountInput = document.getElementById('qp-amount-input');
-  const catInput = document.getElementById('qp-category-input');
-  const delBtn = document.getElementById('qp-delete-modal-btn');
-  const submitBtn = document.getElementById('qp-submit-btn');
-
-  if (!modal) return;
-
-  if (editId) {
-    const existing = state.quickPresets.find(q => q.id === editId);
-    if (existing) {
-      titleEl.textContent = 'Edit Catat Cepat 1-Tap';
-      idInput.value = existing.id;
-      labelInput.value = existing.label;
-      amountInput.value = existing.amount;
-      catInput.value = existing.category || 'makan';
-      selectQuickPresetIcon(existing.icon || '🍛');
-      delBtn.classList.remove('hidden');
-      submitBtn.textContent = 'Simpan Perubahan';
+  if (db) {
+    updateDbStatusUI("syncing", "Menyimpan...");
+    try {
+      await setDoc(doc(db, "gurukos_users", currentUserKey), appState, { merge: true });
+      updateDbStatusUI("connected", "Cloud Aktif");
+      if (!silent) showToast("Tersinkron ke 1 Database Cloud!");
+    } catch (err) {
+      console.error("Gagal sinkronisasi ke Firestore:", err);
+      updateDbStatusUI("local", "Lokal Sync");
+      if (!silent) showToast("Tersimpan di perangkat (offline)", "warning");
     }
   } else {
-    titleEl.textContent = 'Tambah Catat Cepat 1-Tap';
-    idInput.value = '';
-    labelInput.value = '';
-    amountInput.value = '';
-    catInput.value = 'makan';
-    selectQuickPresetIcon('🍛');
-    delBtn.classList.add('hidden');
-    submitBtn.textContent = 'Tambah ke Catat Cepat';
+    updateDbStatusUI("local", "Siap Login");
+    if (!silent) showToast("Data tersimpan & terbarui!");
   }
-
-  renderQuickPresetManageList();
-  modal.classList.remove('hidden');
-  refreshIcons();
 }
 
-function selectQuickPresetIcon(emoji) {
-  const iconInput = document.getElementById('qp-icon-input');
-  if (iconInput) iconInput.value = emoji;
+function startRealtimeCloudListener(userKey) {
+  if (unsubscribeSnapshot) {
+    unsubscribeSnapshot();
+    unsubscribeSnapshot = null;
+  }
+  if (!db || !userKey) return;
 
-  document.querySelectorAll('.qp-emoji-btn').forEach(btn => {
-    if (btn.getAttribute('data-emoji') === emoji) {
-      btn.className = 'qp-emoji-btn py-2 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-lg flex items-center justify-center transition';
-    } else {
-      btn.className = 'qp-emoji-btn py-2 rounded-xl border border-slate-200 bg-slate-50 text-lg flex items-center justify-center transition';
+  unsubscribeSnapshot = onSnapshot(
+    doc(db, "gurukos_users", userKey),
+    (docSnap) => {
+      if (!docSnap.exists()) return;
+      const incoming = docSnap.data();
+      if ((incoming.updatedAt || 0) > (appState.updatedAt || 0)) {
+        appState = { ...createDefaultUserData(), ...incoming };
+        localStorage.setItem(getLocalStorageKey(userKey), JSON.stringify(appState));
+        renderAll();
+      }
+      updateDbStatusUI("connected", "Cloud Aktif");
+    },
+    (error) => {
+      console.warn("Listener real-time terputus:", error);
+      updateDbStatusUI("local", "Lokal Sync");
     }
-  });
-}
-
-function saveQuickPreset(event) {
-  event.preventDefault();
-  const editId = document.getElementById('qp-edit-id').value;
-  const icon = document.getElementById('qp-icon-input').value || '🍛';
-  const label = document.getElementById('qp-label-input').value.trim();
-  const amount = Math.max(500, Number(document.getElementById('qp-amount-input').value) || 0);
-  const category = document.getElementById('qp-category-input').value || 'makan';
-  const bgLight = (state.categories[category] && state.categories[category].bgLight) || 'bg-emerald-50';
-
-  if (!label) return;
-
-  if (editId) {
-    const idx = state.quickPresets.findIndex(q => q.id === editId);
-    if (idx !== -1) {
-      state.quickPresets[idx] = { ...state.quickPresets[idx], icon, label, amount, category, bgLight };
-      showToast(`Pintasan "${label}" diperbarui!`);
-    }
-  } else {
-    state.quickPresets.push({
-      id: 'qp-' + Date.now(),
-      icon,
-      label,
-      amount,
-      category,
-      bgLight
-    });
-    showToast(`"${label}" ditambahkan ke Catat Cepat 1-Tap!`);
-  }
-
-  closeModal('modal-quick-preset');
-  renderAll();
-}
-
-function deleteQuickPreset(qpId) {
-  state.quickPresets = state.quickPresets.filter(q => q.id !== qpId);
-  renderAll();
-  renderQuickPresetManageList();
-  showToast('Pintasan Catat Cepat dihapus');
-}
-
-function deleteQuickPresetFromModal() {
-  const editId = document.getElementById('qp-edit-id').value;
-  if (editId) {
-    deleteQuickPreset(editId);
-    closeModal('modal-quick-preset');
-  }
-}
-
-function renderQuickPresetManageList() {
-  const listEl = document.getElementById('qp-manage-list');
-  const countEl = document.getElementById('qp-manage-count');
-  if (countEl) countEl.textContent = `${state.quickPresets.length} item`;
-  if (!listEl) return;
-
-  listEl.innerHTML = state.quickPresets.map(qp => `
-    <div class="flex items-center justify-between bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/70">
-      <div class="flex items-center gap-2 min-w-0">
-        <span class="text-base">${qp.icon}</span>
-        <div class="min-w-0">
-          <p class="text-xs font-extrabold text-navy-900 truncate">${escapeHtml(qp.label)}</p>
-          <p class="text-[10px] font-bold text-emerald-600">${formatRupiah(qp.amount)}</p>
-        </div>
-      </div>
-      <div class="flex items-center gap-1 shrink-0">
-        <button type="button" onclick="openQuickPresetModal('${qp.id}')" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-extrabold text-navy-900 hover:bg-amber-50">
-          Edit
-        </button>
-        <button type="button" onclick="deleteQuickPreset('${qp.id}')" class="px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-[10px] font-extrabold text-rose-600 hover:bg-rose-100">
-          Hapus
-        </button>
-      </div>
-    </div>
-  `).join('');
-}
-
-// -----------------------------------------------------------------------
-// RIWAYAT TRANSAKSI & MODAL + CATAT
-// -----------------------------------------------------------------------
-function setTxFilter(filter) {
-  state.txFilter = filter;
-  ['all', 'expense', 'income'].forEach(f => {
-    const btn = document.getElementById(`filter-${f}`);
-    if (!btn) return;
-    btn.className = f === filter
-      ? 'px-2.5 py-1 rounded-lg bg-white text-navy-900 shadow-xs transition'
-      : 'px-2.5 py-1 rounded-lg text-slate-500 hover:text-navy-900 transition';
-  });
-  renderTransactionList();
-  refreshIcons();
-}
-
-function renderTransactionList() {
-  const listEl = document.getElementById('transaction-list');
-  if (!listEl) return;
-
-  const filtered = state.transactions.filter(tx => {
-    if (state.txFilter === 'all') return true;
-    return tx.type === state.txFilter;
-  });
-
-  if (filtered.length === 0) {
-    listEl.innerHTML = `
-      <div class="text-center py-6 space-y-1">
-        <p class="text-xs font-extrabold text-slate-500">Belum ada transaksi tercatat</p>
-        <p class="text-[11px] text-slate-400">Ketuk tombol <strong>+ Catat</strong> di kanan bawah untuk mencatat pemasukan kiriman atau pengeluaran</p>
-      </div>
-    `;
-    return;
-  }
-
-  listEl.innerHTML = filtered.map(tx => {
-    const isIncome = tx.type === 'income';
-    const cat = state.categories[tx.category] || state.categories.lainlain;
-    const iconEmoji = isIncome ? '💸' : cat.icon;
-    const iconBg = isIncome ? 'bg-emerald-100' : cat.bgLight;
-    const subtitle = isIncome ? 'Pemasukan / Kiriman' : cat.name;
-
-    return `
-      <div class="flex items-center justify-between p-2.5 rounded-2xl bg-slate-50/80 hover:bg-slate-100/80 border border-slate-100 transition group">
-        <div class="flex items-center gap-3 min-w-0">
-          <span class="w-10 h-10 rounded-xl ${iconBg} flex items-center justify-center text-lg shrink-0">${iconEmoji}</span>
-          <div class="min-w-0">
-            <p class="text-xs font-extrabold text-navy-900 truncate">${escapeHtml(tx.title)}</p>
-            <p class="text-[10px] text-slate-400 font-medium">${escapeHtml(subtitle)} • ${escapeHtml(tx.date || getTodayFormatted())}</p>
-          </div>
-        </div>
-        <div class="flex items-center gap-2 shrink-0 ml-2">
-          <span class="text-xs font-black ${isIncome ? 'text-emerald-600' : 'text-rose-600'}">
-            ${isIncome ? '+' : '-'}${formatRupiah(tx.amount)}
-          </span>
-          <button type="button" onclick="deleteTransaction('${tx.id}')" title="Hapus transaksi" class="p-1.5 rounded-lg text-slate-300 hover:text-rose-600 hover:bg-rose-50 transition">
-            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-          </button>
-        </div>
-      </div>
-    `;
-  }).join('');
-}
-
-function deleteTransaction(txId) {
-  state.transactions = state.transactions.filter(t => t.id !== txId);
-  renderAll();
-  showToast('Transaksi dihapus');
-}
-
-function openAddTxModal() {
-  const modal = document.getElementById('modal-add-tx');
-  const amountInput = document.getElementById('tx-amount');
-  const titleInput = document.getElementById('tx-title');
-  if (amountInput) amountInput.value = '';
-  if (titleInput) titleInput.value = '';
-  setTxType('expense');
-  if (modal) modal.classList.remove('hidden');
-  refreshIcons();
-}
-
-function setTxType(type) {
-  state.newTxType = type;
-  const expBtn = document.getElementById('tx-type-expense');
-  const incBtn = document.getElementById('tx-type-income');
-  const catWrap = document.getElementById('tx-category-wrapper');
-
-  if (expBtn && incBtn) {
-    if (type === 'expense') {
-      expBtn.className = 'py-2 rounded-xl text-xs font-extrabold bg-white text-rose-600 shadow-xs transition';
-      incBtn.className = 'py-2 rounded-xl text-xs font-bold text-slate-500 transition';
-    } else {
-      expBtn.className = 'py-2 rounded-xl text-xs font-bold text-slate-500 transition';
-      incBtn.className = 'py-2 rounded-xl text-xs font-extrabold bg-white text-emerald-600 shadow-xs transition';
-    }
-  }
-  if (catWrap) {
-    catWrap.classList.toggle('hidden', type === 'income');
-  }
-}
-
-function submitTransaction(event) {
-  event.preventDefault();
-  const amount = Math.max(500, Number(document.getElementById('tx-amount').value) || 0);
-  const title = document.getElementById('tx-title').value.trim();
-  const category = document.getElementById('tx-category').value || 'makan';
-
-  if (!title || amount <= 0) return;
-
-  state.transactions.unshift({
-    id: 'tx-' + Date.now(),
-    title,
-    category: state.newTxType === 'income' ? 'pemasukan' : category,
-    type: state.newTxType,
-    amount,
-    date: getTodayFormatted(),
-    time: getCurrentTimeFormatted(),
-    isToday: true
-  });
-
-  closeModal('modal-add-tx');
-  renderAll();
-  showToast(
-    state.newTxType === 'income'
-      ? `Pemasukan +${formatRupiah(amount)} ditambahkan!`
-      : `Pengeluaran -${formatRupiah(amount)} tercatat!`
   );
 }
 
-// -----------------------------------------------------------------------
-// RENDER TAB 2: POS KOST
-// -----------------------------------------------------------------------
-function changeDaysRemaining(delta) {
-  state.daysUntilPayday = Math.min(60, Math.max(1, (Number(state.daysUntilPayday) || 30) + delta));
+window.forceCloudSyncNow = async function () {
+  await persistState(false);
+};
+
+// ----------------------------------------------------------------------------
+// 5. OTENTIKASI (LOGIN, DAFTAR AKUN, KELUAR)
+// ----------------------------------------------------------------------------
+window.toggleAuthMode = function () {
+  isRegisterMode = !isRegisterMode;
+
+  const title = document.getElementById("auth-form-title");
+  const subtitle = document.getElementById("auth-form-subtitle");
+  const nameGroup = document.getElementById("auth-name-group");
+  const nameInput = document.getElementById("auth-name");
+  const submitBtn = document.getElementById("auth-submit-btn");
+  const dividerText = document.getElementById("auth-divider-text");
+  const switchLabel = document.getElementById("auth-switch-label");
+  const switchIcon = document.getElementById("auth-switch-icon");
+
+  if (isRegisterMode) {
+    title.textContent = "Daftar Akun Baru";
+    subtitle.textContent = "Buat akun anak kost untuk mulai mengatur uang kiriman";
+    nameGroup.classList.remove("hidden");
+    nameInput.required = true;
+    submitBtn.innerHTML = `<span>Buat Akun & Masuk</span><i data-lucide="arrow-right" class="w-4 h-4"></i>`;
+    dividerText.textContent = "Sudah punya akun?";
+    switchLabel.textContent = "Masuk ke Akun";
+    if (switchIcon) switchIcon.setAttribute("data-lucide", "log-in");
+  } else {
+    title.textContent = "Masuk ke Akun";
+    subtitle.textContent = "1 Database Cloud terpadu — sinkron otomatis di Laptop & HP";
+    nameGroup.classList.add("hidden");
+    nameInput.required = false;
+    submitBtn.innerHTML = `<span>Masuk ke Aplikasi</span><i data-lucide="arrow-right" class="w-4 h-4"></i>`;
+    dividerText.textContent = "Belum punya akun?";
+    switchLabel.textContent = "Daftar Akun";
+    if (switchIcon) switchIcon.setAttribute("data-lucide", "user-plus");
+  }
+  refreshIcons();
+};
+
+window.toggleAuthPassword = function () {
+  const input = document.getElementById("auth-password");
+  const eye = document.getElementById("auth-pass-eye");
+  if (!input) return;
+
+  if (input.type === "password") {
+    input.type = "text";
+    if (eye) eye.setAttribute("data-lucide", "eye-off");
+  } else {
+    input.type = "password";
+    if (eye) eye.setAttribute("data-lucide", "eye");
+  }
+  refreshIcons();
+};
+
+window.handleAuthSubmit = async function (event) {
+  event.preventDefault();
+  const emailRaw = document.getElementById("auth-email").value.trim();
+  const passwordRaw = document.getElementById("auth-password").value;
+  const nameRaw = document.getElementById("auth-name").value.trim();
+
+  if (!emailRaw || passwordRaw.length < 6) {
+    showToast("Email & kata sandi minimal 6 karakter!", "error");
+    return;
+  }
+
+  const userKey = normalizeUserKey(emailRaw);
+  const passHash = await hashPasswordSHA256(passwordRaw);
+  const existing = await fetchUserRecord(userKey);
+
+  if (isRegisterMode) {
+    if (existing) {
+      showToast("Akun sudah terdaftar! Silakan masuk.", "warning");
+      toggleAuthMode();
+      return;
+    }
+    const displayName = nameRaw || emailRaw.split("@")[0];
+    appState = createDefaultUserData({
+      name: displayName,
+      email: emailRaw,
+      passwordHash: passHash
+    });
+    currentUserKey = userKey;
+    await persistState(true);
+    showToast(`Selamat datang di GuRu Kos, ${displayName}!`);
+  } else {
+    if (existing) {
+      if (existing.profile?.passwordHash && existing.profile.passwordHash !== passHash) {
+        showToast("Kata sandi tidak sesuai!", "error");
+        return;
+      }
+      appState = { ...createDefaultUserData(), ...existing };
+      currentUserKey = userKey;
+      showToast(`Berhasil masuk, ${appState.profile.name}!`);
+    } else {
+      // Buat akun otomatis saat pertama kali login agar langsung bisa dipakai
+      const displayName = emailRaw.split("@")[0].replace(/[._]/g, " ");
+      appState = createDefaultUserData({
+        name: displayName.charAt(0).toUpperCase() + displayName.slice(1),
+        email: emailRaw,
+        passwordHash: passHash
+      });
+      currentUserKey = userKey;
+      await persistState(true);
+      showToast(`Akun baru dibuat untuk ${appState.profile.name}!`);
+    }
+  }
+
+  localStorage.setItem("gurukos_active_session", currentUserKey);
+  enterMainApp();
+};
+
+function enterMainApp() {
+  document.getElementById("auth-screen").classList.add("hidden");
+  document.getElementById("main-app").classList.remove("hidden");
+  startRealtimeCloudListener(currentUserKey);
   renderAll();
 }
 
-function renderBudgets() {
-  const daysValEl = document.getElementById('budget-days-value');
-  const totalSummaryEl = document.getElementById('total-budget-summary');
-  const listEl = document.getElementById('budget-categories-list');
+window.logoutApp = function () {
+  if (unsubscribeSnapshot) {
+    unsubscribeSnapshot();
+    unsubscribeSnapshot = null;
+  }
+  currentUserKey = null;
+  localStorage.removeItem("gurukos_active_session");
+  document.getElementById("main-app").classList.add("hidden");
+  document.getElementById("auth-screen").classList.remove("hidden");
+  document.getElementById("auth-password").value = "";
+  showToast("Berhasil keluar dari akun.");
+};
 
-  if (daysValEl) daysValEl.textContent = state.daysUntilPayday;
+// ----------------------------------------------------------------------------
+// 6. NAVIGASI TAB & MODAL
+// ----------------------------------------------------------------------------
+window.switchTab = function (tabName) {
+  currentTab = tabName;
+  const tabs = ["beranda", "anggaran", "akun", "tagihan", "laporan"];
 
-  const spentMap = getCategorySpentMap();
-  const catEntries = Object.entries(state.categories);
-  const totalLimit = catEntries.reduce((sum, [, c]) => sum + (Number(c.limit) || 0), 0);
+  tabs.forEach((t) => {
+    const sec = document.getElementById(`tab-${t}`);
+    const nav = document.getElementById(`nav-${t}`);
+    if (sec) sec.classList.toggle("hidden", t !== tabName);
+    if (nav) {
+      if (t === tabName) {
+        nav.classList.remove("text-slate-400", "font-semibold");
+        nav.classList.add("text-emerald-600", "font-extrabold");
+      } else {
+        nav.classList.add("text-slate-400", "font-semibold");
+        nav.classList.remove("text-emerald-600", "font-extrabold");
+      }
+    }
+  });
 
-  if (totalSummaryEl) totalSummaryEl.textContent = `Total ${formatRupiah(totalLimit)}`;
-  if (!listEl) return;
+  const scroller = document.getElementById("main-scroll");
+  if (scroller) scroller.scrollTop = 0;
+  renderAll();
+};
 
-  listEl.innerHTML = catEntries.map(([id, cat]) => {
-    const spent = spentMap[id] || 0;
-    const limit = Number(cat.limit) || 0;
-    const pct = limit > 0 ? Math.min(100, Math.round((spent / limit) * 100)) : (spent > 0 ? 100 : 0);
-    const isOver = limit > 0 && spent > limit;
+window.closeModal = function (modalId) {
+  const el = document.getElementById(modalId);
+  if (el) el.classList.add("hidden");
+};
 
-    return `
-      <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-2xs space-y-2.5">
-        <div class="flex items-center justify-between gap-2">
+function openModal(modalId) {
+  const el = document.getElementById(modalId);
+  if (el) el.classList.remove("hidden");
+  refreshIcons();
+}
+
+// ----------------------------------------------------------------------------
+// 7. PERHITUNGAN SALDO, JATAH HARIAN AMAN & RENDER BERANDA
+// ----------------------------------------------------------------------------
+function getTotalWalletBalance() {
+  return (appState.wallets || []).reduce((sum, w) => sum + (Number(w.balance) || 0), 0);
+}
+
+function getTodayDateString() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function renderHeaderAndHome() {
+  const name = appState.profile?.name || "Gusti Aldi";
+  const days = Math.max(1, Number(appState.settings?.daysRemaining) || 30);
+  const totalBalance = getTotalWalletBalance();
+  const isHidden = Boolean(appState.settings?.hideBalance);
+  const isTanggalTua = Boolean(appState.settings?.tanggalTuaMode);
+
+  // Header & Banner Tanggal Tua
+  document.getElementById("user-greeting").textContent = `Halo, ${name} 👋`;
+  document.getElementById("header-days-badge").textContent = `H-${days}`;
+  document.getElementById("card-days-pill").textContent = `H-${days} Kiriman`;
+
+  const ttBanner = document.getElementById("tanggal-tua-banner");
+  const modeText = document.getElementById("mode-indicator-text");
+  if (isTanggalTua) {
+    ttBanner.classList.remove("hidden");
+    modeText.textContent = "Mode Tanggal Tua • 20% Saldo Dikunci";
+  } else {
+    ttBanner.classList.add("hidden");
+    modeText.textContent = IS_CLOUD_CONFIGURED
+      ? "GuRu Kos • Cloud Sync Aktif"
+      : "GuRu Kos • 1 Database Terpadu";
+  }
+
+  // Saldo Utama
+  const balDisplay = document.getElementById("total-balance-display");
+  const eyeIcon = document.getElementById("eye-icon");
+  balDisplay.textContent = isHidden ? "Rp ••••••••" : formatRupiah(totalBalance);
+  if (eyeIcon) eyeIcon.setAttribute("data-lucide", isHidden ? "eye-off" : "eye");
+
+  // Pills Dompet di Kartu Beranda
+  const walletPills = document.getElementById("home-wallet-pills");
+  if (walletPills) {
+    walletPills.innerHTML = (appState.wallets || [])
+      .map(
+        (w) => `
+        <span class="inline-flex items-center gap-1 bg-white/10 px-2 py-0.5 rounded-md shrink-0">
+          <span>${w.name}:</span>
+          <strong class="text-gold-300">${isHidden ? "•••" : formatRupiah(w.balance)}</strong>
+        </span>`
+      )
+      .join("");
+  }
+
+  // Jatah Harian Aman
+  const effectiveBalance = isTanggalTua ? Math.floor(totalBalance * 0.8) : totalBalance;
+  const dailySafe = Math.floor(effectiveBalance / days);
+
+  const todayStr = getTodayDateString();
+  const todaySpent = (appState.transactions || [])
+    .filter((tx) => tx.type === "expense" && (tx.date || "").startsWith(todayStr))
+    .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+
+  const todayRem = Math.max(0, dailySafe - todaySpent);
+  const progressPct = dailySafe > 0 ? Math.min(100, Math.round((todaySpent / dailySafe) * 100)) : 0;
+
+  document.getElementById("daily-safe-amount").innerHTML = `${
+    isHidden ? "Rp •••••" : formatRupiah(dailySafe)
+  } <span class="text-xs font-medium text-emerald-100">/ hari</span>`;
+  document.getElementById("daily-days-hint").textContent = isTanggalTua
+    ? `80% saldo ÷ ${days} hari`
+    : `÷ ${days} hari`;
+  document.getElementById("today-spent-text").textContent = isHidden ? "Rp •••" : formatRupiah(todaySpent);
+  document.getElementById("today-rem-text").textContent = `Sisa ${isHidden ? "Rp •••" : formatRupiah(todayRem)}`;
+
+  const progressBar = document.getElementById("today-progress-bar");
+  progressBar.style.width = `${progressPct}%`;
+  progressBar.className = `h-full rounded-full transition-all duration-500 ${
+    progressPct >= 90 ? "bg-rose-400" : progressPct >= 65 ? "bg-amber-400" : "bg-gold-400"
+  }`;
+
+  const statusPill = document.getElementById("daily-status-pill");
+  if (totalBalance <= 0) {
+    statusPill.textContent = "Belum Ada Saldo";
+  } else if (todaySpent > dailySafe) {
+    statusPill.textContent = "Melebihi Jatah!";
+  } else if (isTanggalTua) {
+    statusPill.textContent = "Mode Hemat 80%";
+  } else {
+    statusPill.textContent = "Kondisi Aman";
+  }
+
+  renderQuickPresets();
+  renderTransactions();
+}
+
+window.toggleHideBalance = function () {
+  appState.settings.hideBalance = !appState.settings.hideBalance;
+  persistState(true);
+  renderHeaderAndHome();
+  refreshIcons();
+};
+
+// ----------------------------------------------------------------------------
+// 8. CATAT CEPAT 1-TAP
+// ----------------------------------------------------------------------------
+function renderQuickPresets() {
+  const list = document.getElementById("quick-presets-list");
+  if (!list) return;
+
+  list.innerHTML = (appState.quickPresets || [])
+    .map(
+      (qp) => `
+      <div class="relative shrink-0">
+        <button type="button" onclick="${
+          quickPresetEditMode ? `openQuickPresetModal('${qp.id}')` : `triggerQuickPreset('${qp.id}')`
+        }" class="bg-white hover:bg-emerald-50/70 border ${
+        quickPresetEditMode ? "border-amber-400 ring-2 ring-amber-200" : "border-slate-200/90"
+      } rounded-2xl px-3 py-2.5 flex items-center gap-2 shadow-2xs transition active:scale-95">
+          <span class="text-lg">${qp.icon}</span>
+          <div class="text-left">
+            <span class="text-xs font-extrabold text-navy-900 block leading-tight">${qp.label}</span>
+            <span class="text-[10px] font-bold text-emerald-700">${formatRupiah(qp.amount)}</span>
+          </div>
+        </button>
+      </div>`
+    )
+    .join("");
+}
+
+window.toggleQuickPresetEditMode = function () {
+  quickPresetEditMode = !quickPresetEditMode;
+  const label = document.getElementById("qp-edit-toggle-label");
+  if (label) label.textContent = quickPresetEditMode ? "Selesai" : "Edit";
+  renderQuickPresets();
+};
+
+window.triggerQuickPreset = async function (presetId) {
+  const preset = (appState.quickPresets || []).find((p) => p.id === presetId);
+  if (!preset) return;
+
+  const targetWallet = appState.wallets[0];
+  if (!targetWallet) {
+    showToast("Tambahkan dompet terlebih dahulu!", "error");
+    return;
+  }
+
+  targetWallet.balance = Math.max(0, (Number(targetWallet.balance) || 0) - Number(preset.amount));
+  appState.transactions.unshift({
+    id: "tx-" + Date.now(),
+    type: "expense",
+    amount: Number(preset.amount),
+    category: preset.category || "makan",
+    title: preset.label,
+    walletId: targetWallet.id,
+    walletName: targetWallet.name,
+    date: new Date().toISOString()
+  });
+
+  await persistState(true);
+  renderAll();
+  showToast(`-${formatRupiah(preset.amount)} (${preset.label})`);
+};
+
+window.selectQuickPresetIcon = function (emoji) {
+  document.getElementById("qp-icon-input").value = emoji;
+  document.querySelectorAll(".qp-emoji-btn").forEach((btn) => {
+    const active = btn.getAttribute("data-emoji") === emoji;
+    btn.className = `qp-emoji-btn py-2 rounded-xl text-lg flex items-center justify-center transition ${
+      active ? "border-2 border-emerald-500 bg-emerald-50" : "border border-slate-200 bg-slate-50"
+    }`;
+  });
+};
+
+window.openQuickPresetModal = function (editId = "") {
+  const modalTitle = document.getElementById("qp-modal-title");
+  const idInput = document.getElementById("qp-edit-id");
+  const labelInput = document.getElementById("qp-label-input");
+  const amountInput = document.getElementById("qp-amount-input");
+  const catInput = document.getElementById("qp-category-input");
+  const deleteBtn = document.getElementById("qp-delete-modal-btn");
+  const submitBtn = document.getElementById("qp-submit-btn");
+
+  if (editId) {
+    const item = appState.quickPresets.find((q) => q.id === editId);
+    if (item) {
+      modalTitle.textContent = "Edit Catat Cepat";
+      idInput.value = item.id;
+      labelInput.value = item.label;
+      amountInput.value = item.amount;
+      catInput.value = item.category;
+      selectQuickPresetIcon(item.icon);
+      deleteBtn.classList.remove("hidden");
+      submitBtn.textContent = "Simpan Perubahan";
+    }
+  } else {
+    modalTitle.textContent = "Tambah Catat Cepat 1-Tap";
+    idInput.value = "";
+    labelInput.value = "";
+    amountInput.value = "";
+    catInput.value = "makan";
+    selectQuickPresetIcon("🍛");
+    deleteBtn.classList.add("hidden");
+    submitBtn.textContent = "Tambah ke Catat Cepat";
+  }
+
+  renderQuickPresetManageList();
+  openModal("modal-quick-preset");
+};
+
+function renderQuickPresetManageList() {
+  const container = document.getElementById("qp-manage-list");
+  const count = document.getElementById("qp-manage-count");
+  if (!container) return;
+
+  count.textContent = `${appState.quickPresets.length} item`;
+  container.innerHTML = appState.quickPresets
+    .map(
+      (q) => `
+      <div class="flex items-center justify-between bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/70 text-xs">
+        <span>${q.icon} <strong>${q.label}</strong> • ${formatRupiah(q.amount)}</span>
+        <button type="button" onclick="openQuickPresetModal('${q.id}')" class="text-teal-700 font-extrabold hover:underline">Edit</button>
+      </div>`
+    )
+    .join("");
+}
+
+window.saveQuickPreset = async function (e) {
+  e.preventDefault();
+  const id = document.getElementById("qp-edit-id").value;
+  const icon = document.getElementById("qp-icon-input").value || "🍛";
+  const label = document.getElementById("qp-label-input").value.trim();
+  const amount = Number(document.getElementById("qp-amount-input").value) || 0;
+  const category = document.getElementById("qp-category-input").value;
+
+  if (!label || amount <= 0) return;
+
+  if (id) {
+    const idx = appState.quickPresets.findIndex((q) => q.id === id);
+    if (idx !== -1) appState.quickPresets[idx] = { id, icon, label, amount, category };
+  } else {
+    appState.quickPresets.push({ id: "qp-" + Date.now(), icon, label, amount, category });
+  }
+
+  await persistState(true);
+  closeModal("modal-quick-preset");
+  renderQuickPresets();
+  showToast("Pintasan Catat Cepat diperbarui!");
+};
+
+window.deleteQuickPresetFromModal = async function () {
+  const id = document.getElementById("qp-edit-id").value;
+  if (!id) return;
+  appState.quickPresets = appState.quickPresets.filter((q) => q.id !== id);
+  await persistState(true);
+  closeModal("modal-quick-preset");
+  renderQuickPresets();
+  showToast("Pintasan dihapus.");
+};
+
+// ----------------------------------------------------------------------------
+// 9. RIWAYAT TRANSAKSI & TAMBAH TRANSAKSI
+// ----------------------------------------------------------------------------
+window.setTxFilter = function (filter) {
+  currentTxFilter = filter;
+  ["all", "expense", "income"].forEach((f) => {
+    const btn = document.getElementById(`filter-${f}`);
+    if (!btn) return;
+    if (f === filter) {
+      btn.className = "px-2.5 py-1 rounded-lg bg-white text-navy-900 shadow-xs transition";
+    } else {
+      btn.className = "px-2.5 py-1 rounded-lg text-slate-500 hover:text-navy-900 transition";
+    }
+  });
+  renderTransactions();
+};
+
+function renderTransactions() {
+  const container = document.getElementById("transaction-list");
+  if (!container) return;
+
+  let list = appState.transactions || [];
+  if (currentTxFilter !== "all") {
+    list = list.filter((tx) => tx.type === currentTxFilter);
+  }
+
+  if (list.length === 0) {
+    container.innerHTML = `
+      <div class="text-center py-8 px-4">
+        <p class="text-xs font-bold text-slate-400">Belum ada transaksi tercatat</p>
+        <p class="text-[11px] text-slate-400 mt-1">Tekan tombol <strong>+ Catat</strong> di kanan bawah untuk mulai mencatat.</p>
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = list
+    .slice(0, 25)
+    .map((tx) => {
+      const isExpense = tx.type === "expense";
+      const meta = CATEGORY_META[tx.category] || CATEGORY_META.lainlain;
+      const dateLabel = new Date(tx.date).toLocaleDateString("id-ID", {
+        day: "2-digit",
+        month: "short"
+      });
+
+      return `
+        <div class="flex items-center justify-between p-2.5 rounded-2xl bg-slate-50/90 hover:bg-slate-100/80 border border-slate-100 transition">
           <div class="flex items-center gap-2.5 min-w-0">
-            <span class="w-10 h-10 rounded-2xl ${cat.bgLight} flex items-center justify-center text-lg shrink-0">${cat.icon}</span>
+            <div class="w-9 h-9 rounded-xl ${
+              isExpense ? "bg-rose-50 text-rose-600" : "bg-emerald-50 text-emerald-600"
+            } flex items-center justify-center text-base shrink-0">
+              ${isExpense ? meta.icon : "💵"}
+            </div>
             <div class="min-w-0">
-              <h4 class="text-xs font-extrabold text-navy-900 truncate">${escapeHtml(cat.name)}</h4>
-              <p class="text-[11px] text-slate-500 mt-0.5">
-                Terpakai <strong class="${isOver ? 'text-rose-600' : 'text-navy-900'}">${formatRupiah(spent)}</strong> dari ${formatRupiah(limit)}
+              <p class="text-xs font-extrabold text-navy-900 truncate">${tx.title}</p>
+              <p class="text-[10px] font-semibold text-slate-400 truncate">
+                ${dateLabel} • ${tx.walletName || "Dompet"} ${isExpense ? `• ${meta.label}` : "• Pemasukan"}
               </p>
             </div>
           </div>
-          <button type="button" onclick="openEditSingleBudgetModal('${id}')" class="px-2.5 py-1.5 rounded-xl bg-slate-50 hover:bg-emerald-50 text-navy-900 hover:text-emerald-700 border border-slate-200 text-[11px] font-extrabold shrink-0 transition">
-            Atur ✎
-          </button>
-        </div>
-
-        <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
-          <div class="h-full rounded-full transition-all duration-500 ${isOver ? 'bg-rose-500' : ''}" style="width: ${pct}%; ${isOver ? '' : `background-color: ${cat.color}`}"></div>
-        </div>
-      </div>
-    `;
-  }).join('');
-}
-
-function openEditSingleBudgetModal(catId) {
-  const cat = state.categories[catId];
-  if (!cat) return;
-  document.getElementById('edit-budget-cat-id').value = catId;
-  document.getElementById('edit-budget-title').textContent = `Batas Pos ${cat.icon} ${cat.name}`;
-  document.getElementById('edit-budget-limit-input').value = cat.limit || 0;
-  document.getElementById('modal-edit-budget').classList.remove('hidden');
-  refreshIcons();
-}
-
-function saveSingleBudget(event) {
-  event.preventDefault();
-  const catId = document.getElementById('edit-budget-cat-id').value;
-  const newLimit = Math.max(0, Number(document.getElementById('edit-budget-limit-input').value) || 0);
-  if (state.categories[catId]) {
-    state.categories[catId].limit = newLimit;
-    closeModal('modal-edit-budget');
-    renderAll();
-    showToast(`Batas anggaran ${state.categories[catId].name} diperbarui!`);
-  }
-}
-
-function openEditTotalBudgetModal() {
-  const catEntries = Object.entries(state.categories);
-  const currentTotal = catEntries.reduce((s, [, c]) => s + (Number(c.limit) || 0), 0);
-  const masterInput = document.getElementById('total-budget-master-input');
-  const breakdownContainer = document.getElementById('total-budget-breakdown-inputs');
-
-  if (masterInput) masterInput.value = currentTotal;
-  if (breakdownContainer) {
-    breakdownContainer.innerHTML = catEntries.map(([id, cat]) => `
-      <div class="flex items-center justify-between bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/70 gap-2">
-        <span class="text-xs font-extrabold text-navy-900 truncate">${cat.icon} ${escapeHtml(cat.name)}</span>
-        <input type="number" min="0" step="5000" data-cat-limit-id="${id}" value="${cat.limit || 0}" class="w-28 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-black text-right text-navy-900 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
-      </div>
-    `).join('');
-  }
-
-  document.getElementById('modal-edit-total-budget').classList.remove('hidden');
-  refreshIcons();
-}
-
-function onMasterTotalBudgetInput(rawVal) {
-  const total = Math.max(0, Number(rawVal) || 0);
-  const ratios = {
-    makan: 0.35,
-    tagihan: 0.30,
-    harian: 0.12,
-    tabungan: 0.10,
-    hiburan: 0.08,
-    lainlain: 0.05
-  };
-
-  document.querySelectorAll('[data-cat-limit-id]').forEach(inp => {
-    const catId = inp.getAttribute('data-cat-limit-id');
-    const ratio = ratios[catId] || 0;
-    inp.value = Math.round((total * ratio) / 1000) * 1000;
-  });
-}
-
-function applyQuickTotalPreset(amount) {
-  const masterInput = document.getElementById('total-budget-master-input');
-  if (masterInput) masterInput.value = amount;
-  onMasterTotalBudgetInput(amount);
-}
-
-function saveTotalBudget(event) {
-  event.preventDefault();
-  document.querySelectorAll('[data-cat-limit-id]').forEach(inp => {
-    const catId = inp.getAttribute('data-cat-limit-id');
-    if (state.categories[catId]) {
-      state.categories[catId].limit = Math.max(0, Number(inp.value) || 0);
-    }
-  });
-  closeModal('modal-edit-total-budget');
-  renderAll();
-  showToast('Total & rincian pos anggaran kost disimpan!');
-}
-
-// -----------------------------------------------------------------------
-// RENDER TAB 3: PENGELOLA AKUN & DOMPET
-// -----------------------------------------------------------------------
-function renderAccount() {
-  const initialsEl = document.getElementById('account-avatar-initials');
-  const nameEl = document.getElementById('account-display-name');
-  const emailEl = document.getElementById('account-display-email');
-  const kostEl = document.getElementById('account-display-kost');
-  const campusEl = document.getElementById('account-display-campus');
-  const cycleHintEl = document.getElementById('account-cycle-hint');
-  const walletsListEl = document.getElementById('account-wallets-list');
-  const walletsTotalEl = document.getElementById('account-wallets-total');
-
-  const initials = (state.userName || 'GK')
-    .split(' ')
-    .filter(Boolean)
-    .slice(0, 2)
-    .map(w => w[0].toUpperCase())
-    .join('') || 'GK';
-
-  if (initialsEl) initialsEl.textContent = initials;
-  if (nameEl) nameEl.textContent = state.userName;
-  if (emailEl) emailEl.textContent = state.userEmail;
-  if (kostEl) kostEl.textContent = state.kostName;
-  if (campusEl) campusEl.textContent = state.campusName;
-  if (cycleHintEl) cycleHintEl.textContent = `Target bertahan hidup: H-${state.daysUntilPayday} menuju kiriman`;
-
-  const totalWallet = state.wallets.reduce((s, w) => s + (Number(w.balance) || 0), 0);
-  if (walletsTotalEl) walletsTotalEl.textContent = formatRupiah(totalWallet);
-
-  if (walletsListEl) {
-    if (state.wallets.length === 0) {
-      walletsListEl.innerHTML = `<p class="text-xs text-slate-400 text-center py-3">Belum ada akun penyimpanan.</p>`;
-    } else {
-      walletsListEl.innerHTML = state.wallets.map(w => `
-        <div class="flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-slate-100">
-          <div class="flex items-center gap-3 min-w-0">
-            <span class="w-9 h-9 rounded-xl bg-white border border-slate-200/70 flex items-center justify-center text-base shrink-0">${w.icon || '🏦'}</span>
-            <div class="min-w-0">
-              <p class="text-xs font-extrabold text-navy-900 truncate">${escapeHtml(w.name)}</p>
-              <p class="text-xs font-black text-emerald-600 mt-0.5">${formatRupiah(w.balance)}</p>
-            </div>
-          </div>
-          <div class="flex items-center gap-1 shrink-0">
-            <button type="button" onclick="openWalletModal('${w.id}')" class="px-2.5 py-1.5 rounded-xl bg-white hover:bg-amber-50 text-navy-900 border border-slate-200 text-[11px] font-extrabold">
-              Edit
-            </button>
-            <button type="button" onclick="deleteWallet('${w.id}')" class="p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200">
+          <div class="flex items-center gap-2 shrink-0">
+            <span class="text-xs font-black ${isExpense ? "text-rose-600" : "text-emerald-600"}">
+              ${isExpense ? "-" : "+"}${formatRupiah(tx.amount)}
+            </span>
+            <button type="button" onclick="deleteTransaction('${tx.id}')" title="Hapus Transaksi" class="p-1 text-slate-300 hover:text-rose-500 transition">
               <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
             </button>
           </div>
-        </div>
-      `).join('');
-    }
-  }
-}
-
-function openEditProfileModal() {
-  document.getElementById('profile-input-name').value = state.userName;
-  document.getElementById('profile-input-email').value = state.userEmail;
-  document.getElementById('profile-input-kost').value = state.kostName;
-  document.getElementById('profile-input-campus').value = state.campusName;
-  document.getElementById('modal-edit-profile').classList.remove('hidden');
+        </div>`;
+    })
+    .join("");
   refreshIcons();
 }
 
-function saveProfile(event) {
-  event.preventDefault();
-  state.userName = document.getElementById('profile-input-name').value.trim() || state.userName;
-  state.userEmail = document.getElementById('profile-input-email').value.trim() || state.userEmail;
-  state.kostName = document.getElementById('profile-input-kost').value.trim() || state.kostName;
-  state.campusName = document.getElementById('profile-input-campus').value.trim() || state.campusName;
-  closeModal('modal-edit-profile');
+window.openAddTxModal = function () {
+  const walletSelect = document.getElementById("tx-wallet");
+  if (walletSelect) {
+    walletSelect.innerHTML = (appState.wallets || [])
+      .map((w) => `<option value="${w.id}">${w.name} (${formatRupiah(w.balance)})</option>`)
+      .join("");
+  }
+  document.getElementById("tx-amount").value = "";
+  document.getElementById("tx-title").value = "";
+  setTxType("expense");
+  openModal("modal-add-tx");
+};
+
+window.setTxType = function (type) {
+  currentTxType = type;
+  const btnExp = document.getElementById("tx-type-expense");
+  const btnInc = document.getElementById("tx-type-income");
+  const catWrap = document.getElementById("tx-category-wrapper");
+
+  if (type === "expense") {
+    btnExp.className = "py-2 rounded-xl text-xs font-extrabold bg-white text-rose-600 shadow-xs transition";
+    btnInc.className = "py-2 rounded-xl text-xs font-bold text-slate-500 transition";
+    catWrap.classList.remove("hidden");
+  } else {
+    btnInc.className = "py-2 rounded-xl text-xs font-extrabold bg-white text-emerald-600 shadow-xs transition";
+    btnExp.className = "py-2 rounded-xl text-xs font-bold text-slate-500 transition";
+    catWrap.classList.add("hidden");
+  }
+};
+
+window.submitTransaction = async function (e) {
+  e.preventDefault();
+  const amount = Number(document.getElementById("tx-amount").value) || 0;
+  const walletId = document.getElementById("tx-wallet").value;
+  const category = document.getElementById("tx-category").value;
+  const title = document.getElementById("tx-title").value.trim();
+
+  if (amount <= 0 || !title) return;
+
+  const wallet = appState.wallets.find((w) => w.id === walletId) || appState.wallets[0];
+  if (wallet) {
+    if (currentTxType === "expense") {
+      wallet.balance = Math.max(0, (Number(wallet.balance) || 0) - amount);
+    } else {
+      wallet.balance = (Number(wallet.balance) || 0) + amount;
+    }
+  }
+
+  appState.transactions.unshift({
+    id: "tx-" + Date.now(),
+    type: currentTxType,
+    amount,
+    category: currentTxType === "expense" ? category : "income",
+    title,
+    walletId: wallet?.id || "",
+    walletName: wallet?.name || "Dompet",
+    date: new Date().toISOString()
+  });
+
+  await persistState(true);
+  closeModal("modal-add-tx");
   renderAll();
-  showToast('Profil penghuni kost berhasil diperbarui!');
+  showToast(
+    currentTxType === "expense"
+      ? `Pengeluaran ${formatRupiah(amount)} dicatat!`
+      : `Pemasukan ${formatRupiah(amount)} ditambahkan!`
+  );
+};
+
+window.deleteTransaction = async function (txId) {
+  const idx = appState.transactions.findIndex((t) => t.id === txId);
+  if (idx === -1) return;
+
+  const tx = appState.transactions[idx];
+  const wallet = appState.wallets.find((w) => w.id === tx.walletId) || appState.wallets[0];
+  if (wallet) {
+    if (tx.type === "expense") {
+      wallet.balance = (Number(wallet.balance) || 0) + Number(tx.amount);
+    } else {
+      wallet.balance = Math.max(0, (Number(wallet.balance) || 0) - Number(tx.amount));
+    }
+  }
+
+  appState.transactions.splice(idx, 1);
+  await persistState(true);
+  renderAll();
+  showToast("Transaksi dihapus & saldo dikembalikan.");
+};
+
+// ----------------------------------------------------------------------------
+// 10. KONFIGURASI SALDO BERANDA & DOMPET / REKENING KOST
+// ----------------------------------------------------------------------------
+window.openBalanceConfigModal = function () {
+  const totalBalance = getTotalWalletBalance();
+  const totalIncome = appState.transactions
+    .filter((t) => t.type === "income")
+    .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+  const totalExpense = appState.transactions
+    .filter((t) => t.type === "expense")
+    .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+
+  document.getElementById("cfg-total-balance-preview").textContent = formatRupiah(totalBalance);
+  document.getElementById("cfg-total-income-preview").textContent = `+ ${formatRupiah(totalIncome)}`;
+  document.getElementById("cfg-total-expense-preview").textContent = `- ${formatRupiah(totalExpense)}`;
+
+  const list = document.getElementById("cfg-wallets-editor-list");
+  list.innerHTML = appState.wallets
+    .map(
+      (w) => `
+      <div class="flex items-center justify-between gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200/80">
+        <div class="min-w-0">
+          <span class="text-xs font-extrabold text-navy-900 block truncate">${w.name}</span>
+          <span class="text-[10px] text-slate-400 uppercase font-bold">${w.type}</span>
+        </div>
+        <input type="number" min="0" step="1000" data-wallet-id="${w.id}" value="${w.balance}" oninput="updateCfgBalancePreview()" class="cfg-wallet-input w-36 px-3 py-2 rounded-xl border border-slate-200 bg-white text-right text-xs font-black text-navy-900 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+      </div>`
+    )
+    .join("");
+
+  openModal("modal-balance-config");
+};
+
+window.updateCfgBalancePreview = function () {
+  let sum = 0;
+  document.querySelectorAll(".cfg-wallet-input").forEach((inp) => {
+    sum += Number(inp.value) || 0;
+  });
+  document.getElementById("cfg-total-balance-preview").textContent = formatRupiah(sum);
+};
+
+window.saveBalanceAndWalletsConfig = async function (e) {
+  e.preventDefault();
+  const oldTotal = getTotalWalletBalance();
+  const recordDiff = document.getElementById("cfg-record-adjustment-tx").checked;
+
+  document.querySelectorAll(".cfg-wallet-input").forEach((inp) => {
+    const wId = inp.getAttribute("data-wallet-id");
+    const wallet = appState.wallets.find((w) => w.id === wId);
+    if (wallet) wallet.balance = Math.max(0, Number(inp.value) || 0);
+  });
+
+  const newTotal = getTotalWalletBalance();
+  const diff = newTotal - oldTotal;
+
+  if (recordDiff && diff !== 0) {
+    appState.transactions.unshift({
+      id: "tx-" + Date.now(),
+      type: diff > 0 ? "income" : "expense",
+      amount: Math.abs(diff),
+      category: diff > 0 ? "income" : "lainlain",
+      title: "Penyesuaian Saldo Dompet",
+      walletId: appState.wallets[0]?.id || "",
+      walletName: "Semua Dompet",
+      date: new Date().toISOString()
+    });
+  }
+
+  await persistState(true);
+  closeModal("modal-balance-config");
+  renderAll();
+  showToast("Konfigurasi saldo & dompet tersimpan!");
+};
+
+// ----------------------------------------------------------------------------
+// 11. TAB 2: POS ANGGARAN ANAK KOST
+// ----------------------------------------------------------------------------
+window.changeDaysRemaining = async function (delta) {
+  const current = Number(appState.settings.daysRemaining) || 30;
+  appState.settings.daysRemaining = Math.min(60, Math.max(1, current + delta));
+  await persistState(true);
+  renderAll();
+};
+
+function renderBudgetTab() {
+  const days = appState.settings.daysRemaining || 30;
+  document.getElementById("budget-days-value").textContent = days;
+
+  const budgets = appState.budgets || {};
+  const totalBudget = Object.values(budgets).reduce((s, v) => s + (Number(v) || 0), 0);
+  document.getElementById("total-budget-summary").textContent = `Total ${formatRupiah(totalBudget)}`;
+
+  const list = document.getElementById("budget-categories-list");
+  if (!list) return;
+
+  list.innerHTML = Object.keys(CATEGORY_META)
+    .map((catKey) => {
+      const meta = CATEGORY_META[catKey];
+      const limit = Number(budgets[catKey]) || 0;
+      const spent = appState.transactions
+        .filter((t) => t.type === "expense" && t.category === catKey)
+        .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+      const pct = limit > 0 ? Math.min(100, Math.round((spent / limit) * 100)) : 0;
+      const isOver = limit > 0 && spent > limit;
+
+      return `
+        <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+              <span class="text-xl">${meta.icon}</span>
+              <div>
+                <h4 class="text-xs font-extrabold text-navy-900">${meta.label}</h4>
+                <p class="text-[11px] text-slate-500">
+                  Terpakai <strong class="${isOver ? "text-rose-600" : "text-navy-900"}">${formatRupiah(spent)}</strong> dari ${formatRupiah(limit)}
+                </p>
+              </div>
+            </div>
+            <button type="button" onclick="openEditSingleBudget('${catKey}')" class="p-2 rounded-xl bg-slate-50 hover:bg-emerald-50 text-slate-500 hover:text-emerald-700 border border-slate-200/70 transition">
+              <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+          <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+            <div class="h-full rounded-full transition-all duration-500 ${
+              isOver ? "bg-rose-500" : pct >= 80 ? "bg-amber-500" : "bg-emerald-500"
+            }" style="width: ${pct}%"></div>
+          </div>
+        </div>`;
+    })
+    .join("");
+  refreshIcons();
 }
 
-function openWalletModal(editId = null) {
-  const titleEl = document.getElementById('wallet-modal-title');
-  const idInput = document.getElementById('wallet-edit-id');
-  const nameInput = document.getElementById('wallet-input-name');
-  const typeInput = document.getElementById('wallet-input-type');
-  const balInput = document.getElementById('wallet-input-balance');
+window.openEditSingleBudget = function (catKey) {
+  const meta = CATEGORY_META[catKey];
+  document.getElementById("edit-budget-title").textContent = `Edit Pos: ${meta.label}`;
+  document.getElementById("edit-budget-cat-id").value = catKey;
+  document.getElementById("edit-budget-limit-input").value = appState.budgets[catKey] || 0;
+  openModal("modal-edit-budget");
+};
+
+window.saveSingleBudget = async function (e) {
+  e.preventDefault();
+  const catKey = document.getElementById("edit-budget-cat-id").value;
+  const val = Math.max(0, Number(document.getElementById("edit-budget-limit-input").value) || 0);
+  appState.budgets[catKey] = val;
+  await persistState(true);
+  closeModal("modal-edit-budget");
+  renderBudgetTab();
+  showToast("Batas pos anggaran diperbarui!");
+};
+
+window.openEditTotalBudgetModal = function () {
+  const budgets = appState.budgets || {};
+  const total = Object.values(budgets).reduce((s, v) => s + (Number(v) || 0), 0);
+  document.getElementById("total-budget-master-input").value = total;
+
+  const container = document.getElementById("total-budget-breakdown-inputs");
+  container.innerHTML = Object.keys(CATEGORY_META)
+    .map(
+      (k) => `
+      <div class="flex items-center justify-between bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/70">
+        <span class="text-xs font-bold text-navy-900">${CATEGORY_META[k].icon} ${CATEGORY_META[k].label}</span>
+        <input type="number" min="0" step="5000" data-cat="${k}" value="${budgets[k] || 0}" class="tb-cat-input w-32 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-right text-xs font-black text-navy-900" />
+      </div>`
+    )
+    .join("");
+
+  openModal("modal-edit-total-budget");
+};
+
+window.applyQuickTotalPreset = function (amount) {
+  document.getElementById("total-budget-master-input").value = amount;
+  onMasterTotalBudgetInput(amount);
+};
+
+window.onMasterTotalBudgetInput = function (val) {
+  const newTotal = Math.max(0, Number(val) || 0);
+  const weights = {
+    makan: 0.36,
+    tagihan: 0.34,
+    harian: 0.1,
+    tabungan: 0.08,
+    hiburan: 0.06,
+    lainlain: 0.06
+  };
+  document.querySelectorAll(".tb-cat-input").forEach((inp) => {
+    const cat = inp.getAttribute("data-cat");
+    inp.value = Math.round((newTotal * (weights[cat] || 0.1)) / 5000) * 5000;
+  });
+};
+
+window.saveTotalBudget = async function (e) {
+  e.preventDefault();
+  document.querySelectorAll(".tb-cat-input").forEach((inp) => {
+    const cat = inp.getAttribute("data-cat");
+    appState.budgets[cat] = Math.max(0, Number(inp.value) || 0);
+  });
+  await persistState(true);
+  closeModal("modal-edit-total-budget");
+  renderBudgetTab();
+  showToast("Total anggaran kost berhasil diperbarui!");
+};
+
+// ----------------------------------------------------------------------------
+// 12. TAB 3: PENGELOLA AKUN, DOMPET & CADANGAN JSON
+// ----------------------------------------------------------------------------
+function renderAccountTab() {
+  const p = appState.profile || {};
+  const initials = (p.name || "GA")
+    .split(" ")
+    .map((s) => s[0])
+    .join("")
+    .toUpperCase()
+    .slice(0, 2);
+
+  document.getElementById("account-avatar-initials").textContent = initials || "GK";
+  document.getElementById("account-display-name").textContent = p.name || "Gusti Aldi";
+  document.getElementById("account-display-email").textContent = p.email || "";
+  document.getElementById("account-display-kost").textContent = p.kost || "Kost Melati • Kamar B-04";
+  document.getElementById("account-display-campus").textContent = p.campus || "Universitas Negeri";
+  document.getElementById("account-cycle-hint").textContent = `Target bertahan hidup: H-${
+    appState.settings.daysRemaining || 30
+  } menuju kiriman`;
+
+  const walletsList = document.getElementById("account-wallets-list");
+  if (walletsList) {
+    walletsList.innerHTML = appState.wallets
+      .map((w) => {
+        const badgeIcon = w.type === "bank" ? "🏦" : w.type === "ewallet" ? "📱" : "💵";
+        return `
+          <div class="flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-slate-200/70">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="text-lg">${badgeIcon}</span>
+              <div class="min-w-0">
+                <p class="text-xs font-extrabold text-navy-900 truncate">${w.name}</p>
+                <p class="text-[11px] font-bold text-emerald-700">${formatRupiah(w.balance)}</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="openWalletModal('${w.id}')" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-extrabold text-navy-900 hover:bg-emerald-50">Edit</button>
+              ${
+                appState.wallets.length > 1
+                  ? `<button type="button" onclick="deleteWallet('${w.id}')" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>`
+                  : ""
+              }
+            </div>
+          </div>`;
+      })
+      .join("");
+  }
+
+  document.getElementById("account-wallets-total").textContent = formatRupiah(getTotalWalletBalance());
+  refreshIcons();
+}
+
+window.openEditProfileModal = function () {
+  const p = appState.profile || {};
+  document.getElementById("profile-input-name").value = p.name || "";
+  document.getElementById("profile-input-email").value = p.email || "";
+  document.getElementById("profile-input-kost").value = p.kost || "";
+  document.getElementById("profile-input-campus").value = p.campus || "";
+  openModal("modal-edit-profile");
+};
+
+window.saveProfile = async function (e) {
+  e.preventDefault();
+  appState.profile.name = document.getElementById("profile-input-name").value.trim();
+  appState.profile.email = document.getElementById("profile-input-email").value.trim();
+  appState.profile.kost = document.getElementById("profile-input-kost").value.trim();
+  appState.profile.campus = document.getElementById("profile-input-campus").value.trim();
+  await persistState(true);
+  closeModal("modal-edit-profile");
+  renderAll();
+  showToast("Profil berhasil diperbarui!");
+};
+
+window.openWalletModal = function (editId = "") {
+  const title = document.getElementById("wallet-modal-title");
+  const idInput = document.getElementById("wallet-edit-id");
+  const nameInput = document.getElementById("wallet-input-name");
+  const typeInput = document.getElementById("wallet-input-type");
+  const balInput = document.getElementById("wallet-input-balance");
 
   if (editId) {
-    const w = state.wallets.find(item => item.id === editId);
+    const w = appState.wallets.find((item) => item.id === editId);
     if (w) {
-      titleEl.textContent = 'Edit Akun Dompet';
+      title.textContent = "Edit Akun Dompet";
       idInput.value = w.id;
       nameInput.value = w.name;
-      typeInput.value = w.type || 'bank';
-      balInput.value = w.balance || 0;
+      typeInput.value = w.type;
+      balInput.value = w.balance;
     }
   } else {
-    titleEl.textContent = 'Tambah Akun Penyimpanan';
-    idInput.value = '';
-    nameInput.value = '';
-    typeInput.value = 'bank';
-    balInput.value = '';
+    title.textContent = "Tambah Akun Penyimpanan";
+    idInput.value = "";
+    nameInput.value = "";
+    typeInput.value = "bank";
+    balInput.value = 0;
   }
+  openModal("modal-wallet");
+};
 
-  document.getElementById('modal-wallet').classList.remove('hidden');
-  refreshIcons();
-}
-
-function saveWallet(event) {
-  event.preventDefault();
-  const editId = document.getElementById('wallet-edit-id').value;
-  const name = document.getElementById('wallet-input-name').value.trim();
-  const type = document.getElementById('wallet-input-type').value;
-  const balance = Math.max(0, Number(document.getElementById('wallet-input-balance').value) || 0);
-  const iconMap = { bank: '🏦', ewallet: '📱', cash: '💵' };
+window.saveWallet = async function (e) {
+  e.preventDefault();
+  const id = document.getElementById("wallet-edit-id").value;
+  const name = document.getElementById("wallet-input-name").value.trim();
+  const type = document.getElementById("wallet-input-type").value;
+  const balance = Math.max(0, Number(document.getElementById("wallet-input-balance").value) || 0);
 
   if (!name) return;
 
-  if (editId) {
-    const idx = state.wallets.findIndex(w => w.id === editId);
-    if (idx !== -1) {
-      state.wallets[idx] = { ...state.wallets[idx], name, type, icon: iconMap[type] || '🏦', balance };
-      showToast(`Akun "${name}" diperbarui!`);
-    }
+  if (id) {
+    const idx = appState.wallets.findIndex((w) => w.id === id);
+    if (idx !== -1) appState.wallets[idx] = { id, name, type, balance };
   } else {
-    state.wallets.push({
-      id: 'w-' + Date.now(),
-      name,
-      type,
-      icon: iconMap[type] || '🏦',
-      balance
-    });
-    showToast(`Akun "${name}" ditambahkan!`);
+    appState.wallets.push({ id: "w-" + Date.now(), name, type, balance });
   }
 
-  closeModal('modal-wallet');
+  await persistState(true);
+  closeModal("modal-wallet");
   renderAll();
-}
+  showToast("Akun dompet disimpan!");
+};
 
-function deleteWallet(walletId) {
-  state.wallets = state.wallets.filter(w => w.id !== walletId);
+window.deleteWallet = async function (walletId) {
+  if (appState.wallets.length <= 1) return;
+  appState.wallets = appState.wallets.filter((w) => w.id !== walletId);
+  await persistState(true);
   renderAll();
-  showToast('Akun dompet dihapus');
-}
+  showToast("Dompet dihapus.");
+};
 
-function openChangePasswordModal() {
-  document.getElementById('new-password-input').value = '';
-  document.getElementById('confirm-password-input').value = '';
-  document.getElementById('modal-change-password').classList.remove('hidden');
-  refreshIcons();
-}
+window.openChangePasswordModal = function () {
+  document.getElementById("new-password-input").value = "";
+  document.getElementById("confirm-password-input").value = "";
+  openModal("modal-change-password");
+};
 
-function openResetConfirmModal() {
-  document.getElementById('modal-reset-confirm').classList.remove('hidden');
-  refreshIcons();
-}
-
-function confirmResetAllData() {
-  resetUserStateToBlank();
-  closeModal('modal-reset-confirm');
-  renderAll();
-  showToast('Seluruh angka dikembalikan ke pengaturan awal (Rp 0)!');
-}
-
-async function saveNewPassword(event) {
-  event.preventDefault();
-  const p1 = document.getElementById('new-password-input').value;
-  const p2 = document.getElementById('confirm-password-input').value;
+window.saveNewPassword = async function (e) {
+  e.preventDefault();
+  const p1 = document.getElementById("new-password-input").value;
+  const p2 = document.getElementById("confirm-password-input").value;
   if (p1 !== p2) {
-    showToast('Konfirmasi kata sandi tidak cocok!', 'error');
+    showToast("Konfirmasi kata sandi tidak cocok!", "error");
+    return;
+  }
+  appState.profile.passwordHash = await hashPasswordSHA256(p1);
+  await persistState(true);
+  closeModal("modal-change-password");
+  showToast("Kata sandi berhasil diperbarui!");
+};
+
+window.exportBackupJSON = function () {
+  const blob = new Blob([JSON.stringify(appState, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `GuRuKos-Backup-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast("File cadangan JSON berhasil diunduh!");
+};
+
+window.importBackupJSON = function (event) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async (ev) => {
+    try {
+      const parsed = JSON.parse(ev.target.result);
+      appState = { ...createDefaultUserData(), ...parsed };
+      await persistState(true);
+      renderAll();
+      showToast("Data berhasil dipulihkan dari cadangan!");
+    } catch {
+      showToast("Format file cadangan tidak valid!", "error");
+    }
+  };
+  reader.readAsText(file);
+};
+
+window.openResetConfirmModal = function () {
+  openModal("modal-reset-confirm");
+};
+
+window.confirmResetAllData = async function () {
+  const keptProfile = { ...appState.profile };
+  appState = createDefaultUserData(keptProfile);
+  await persistState(true);
+  closeModal("modal-reset-confirm");
+  renderAll();
+  showToast("Semua data telah direset ke Rp 0.");
+};
+
+// ----------------------------------------------------------------------------
+// 13. TAB 4: TAGIHAN RUTIN KOST & KALKULATOR PATUNGAN
+// ----------------------------------------------------------------------------
+function renderBillsTab() {
+  const bills = appState.bills || [];
+  const unpaidCount = bills.filter((b) => !b.paid).length;
+
+  const badge = document.getElementById("unpaid-count-badge");
+  const dot = document.getElementById("unpaid-bill-dot");
+  if (badge) badge.textContent = `${unpaidCount} Belum Lunas`;
+  if (dot) dot.classList.toggle("hidden", unpaidCount === 0);
+
+  const list = document.getElementById("bills-list");
+  if (!list) return;
+
+  if (bills.length === 0) {
+    list.innerHTML = `<div class="bg-white rounded-3xl p-6 text-center text-xs text-slate-400 border border-slate-200/80">Belum ada tagihan kost tercatat.</div>`;
     return;
   }
 
-  const newHash = await hashPassword(p1);
-
-  if (state.accountId) {
-    try {
-      const localAccounts = JSON.parse(localStorage.getItem('gurukos_accounts_local') || '{}');
-      if (localAccounts[state.accountId]) {
-        localAccounts[state.accountId].passwordHash = newHash;
-        localStorage.setItem('gurukos_accounts_local', JSON.stringify(localAccounts));
-      }
-    } catch (e) {}
-  }
-
-  if (isCloudReady && db && auth?.currentUser && state.accountId) {
-    try {
-      const accountRef = doc(db, 'artifacts', appId, 'public', 'data', 'accounts', state.accountId);
-      await withTimeout(updateDoc(accountRef, { passwordHash: newHash }), 4000);
-      closeModal('modal-change-password');
-      showToast('Kata sandi baru tersimpan di database!');
-      return;
-    } catch (err) {
-      console.error('Gagal memperbarui kata sandi cloud:', err);
-    }
-  }
-
-  closeModal('modal-change-password');
-  showToast('Kata sandi akun diperbarui!');
-}
-
-// -----------------------------------------------------------------------
-// RENDER TAB 4: PENGINGAT TAGIHAN KOST & KALKULATOR PATUNGAN
-// -----------------------------------------------------------------------
-function renderBills() {
-  const listEl = document.getElementById('bills-list');
-  const badgeEl = document.getElementById('unpaid-count-badge');
-  const dotEl = document.getElementById('unpaid-bill-dot');
-  const editBtn = document.getElementById('bill-edit-toggle-btn');
-  const editIcon = document.getElementById('bill-edit-toggle-icon');
-  const editLabel = document.getElementById('bill-edit-toggle-label');
-
-  const unpaidCount = state.bills.filter(b => !b.paid).length;
-
-  if (badgeEl) {
-    if (state.bills.length === 0) {
-      badgeEl.textContent = '0 Tagihan';
-      badgeEl.className = 'text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600';
-    } else if (unpaidCount > 0) {
-      badgeEl.textContent = `${unpaidCount} Belum Lunas`;
-      badgeEl.className = 'text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200';
-    } else {
-      badgeEl.textContent = 'Semua Lunas ✓';
-      badgeEl.className = 'text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200';
-    }
-  }
-
-  if (dotEl) {
-    dotEl.classList.toggle('hidden', unpaidCount === 0);
-  }
-
-  if (editBtn && editIcon && editLabel) {
-    if (state.isEditingBills) {
-      editBtn.className = 'h-7 px-2.5 rounded-xl bg-amber-500 text-navy-900 border border-amber-400 text-[11px] font-extrabold flex items-center gap-1 shadow-xs transition active:scale-95';
-      editIcon.setAttribute('data-lucide', 'check');
-      editLabel.textContent = 'Selesai';
-    } else {
-      editBtn.className = 'h-7 px-2.5 rounded-xl bg-white hover:bg-amber-50 text-navy-900 border border-slate-200/90 text-[11px] font-extrabold flex items-center gap-1 shadow-xs transition active:scale-95';
-      editIcon.setAttribute('data-lucide', 'pencil');
-      editLabel.textContent = 'Edit';
-    }
-  }
-
-  if (!listEl) return;
-
-  if (state.bills.length === 0) {
-    listEl.innerHTML = `
-      <div class="bg-white/90 border border-dashed border-slate-300 rounded-3xl p-5 text-center space-y-1">
-        <p class="text-xs font-extrabold text-navy-900">Belum ada pengingat tagihan kost</p>
-        <p class="text-[11px] text-slate-500">Ketuk tombol <strong>+</strong> di kanan atas untuk mencatat sewa kamar, WiFi, atau listrik</p>
-      </div>
-    `;
-    refreshIcons();
-    return;
-  }
-
-  listEl.innerHTML = state.bills.map(b => {
-    if (state.isEditingBills) {
-      return `
-        <div class="bg-amber-50/70 rounded-3xl p-3.5 border-2 border-dashed border-amber-400 flex items-center justify-between gap-2.5 shadow-2xs">
-          <div class="flex items-center gap-3 min-w-0">
-            <span class="w-11 h-11 rounded-2xl bg-white border border-amber-200 flex items-center justify-center text-xl shrink-0">${b.icon || '🏠'}</span>
-            <div class="min-w-0">
-              <p class="text-xs font-extrabold text-navy-900 truncate">${escapeHtml(b.title)}</p>
-              <p class="text-[11px] text-slate-500 truncate">${escapeHtml(b.due)}</p>
-              <p class="text-xs font-black text-navy-900 mt-0.5">${formatRupiah(b.amount)}</p>
-            </div>
-          </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            <button type="button" onclick="openBillModal('${b.id}')" class="px-2.5 py-2 rounded-xl bg-white hover:bg-amber-100 text-navy-900 border border-slate-200 text-[11px] font-extrabold transition">
-              Ubah ✎
-            </button>
-            <button type="button" onclick="deleteBill('${b.id}')" title="Hapus tagihan" class="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 transition">
-              <i data-lucide="trash-2" class="w-4 h-4"></i>
-            </button>
-          </div>
-        </div>
-      `;
-    }
-
-    const isPaid = Boolean(b.paid);
-    return `
-      <div class="${isPaid ? 'bg-emerald-50/60 border-emerald-200/80' : 'bg-white border-slate-200/80'} rounded-3xl p-3.5 border shadow-2xs flex items-center justify-between gap-2.5 transition">
+  list.innerHTML = bills
+    .map(
+      (b) => `
+      <div class="bg-white rounded-3xl p-3.5 border ${
+        b.paid ? "border-emerald-200 bg-emerald-50/30" : "border-slate-200/80"
+      } shadow-xs flex items-center justify-between gap-2.5">
         <div class="flex items-center gap-3 min-w-0">
-          <span class="w-11 h-11 rounded-2xl ${isPaid ? 'bg-emerald-100' : 'bg-amber-50'} flex items-center justify-center text-xl shrink-0">${b.icon || '🏠'}</span>
+          <span class="text-xl">${b.icon}</span>
           <div class="min-w-0">
-            <p class="text-xs font-extrabold ${isPaid ? 'line-through text-slate-400' : 'text-navy-900'} truncate">${escapeHtml(b.title)}</p>
-            <p class="text-[11px] text-slate-500 truncate mt-0.5">${isPaid ? `Sudah dibayar ${escapeHtml(b.paidDate || getTodayFormatted())}` : escapeHtml(b.due)}</p>
-            <p class="text-xs font-black ${isPaid ? 'text-emerald-600' : 'text-navy-900'} mt-0.5">${formatRupiah(b.amount)}</p>
+            <h4 class="text-xs font-extrabold text-navy-900 truncate ${b.paid ? "line-through text-slate-400" : ""}">${b.title}</h4>
+            <p class="text-[11px] font-bold text-emerald-700">${formatRupiah(b.amount)} <span class="text-slate-400 font-medium">• ${b.due}</span></p>
           </div>
         </div>
-        <button type="button" onclick="toggleBillPaid('${b.id}')" class="${isPaid ? 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200' : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'} px-3 py-2 rounded-xl text-[11px] font-extrabold shrink-0 transition active:scale-95">
-          ${isPaid ? 'Lunas ✓' : 'Tandai Lunas'}
-        </button>
-      </div>
-    `;
-  }).join('');
-
-  refreshIcons();
+        <div class="flex items-center gap-1.5 shrink-0">
+          ${
+            billEditMode
+              ? `<button type="button" onclick="openBillModal('${b.id}')" class="px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-300 text-navy-900 text-[11px] font-extrabold">Edit</button>`
+              : `<button type="button" onclick="toggleBillPaid('${b.id}')" class="px-3 py-1.5 rounded-xl text-[11px] font-extrabold transition ${
+                  b.paid
+                    ? "bg-emerald-100 text-emerald-800"
+                    : "bg-navy-900 hover:bg-emerald-600 text-white"
+                }">${b.paid ? "Lunas ✓" : "Bayar"}</button>`
+          }
+        </div>
+      </div>`
+    )
+    .join("");
 }
 
-function toggleBillEditMode() {
-  state.isEditingBills = !state.isEditingBills;
-  renderBills();
-  refreshIcons();
-}
+window.toggleBillEditMode = function () {
+  billEditMode = !billEditMode;
+  const label = document.getElementById("bill-edit-toggle-label");
+  if (label) label.textContent = billEditMode ? "Selesai" : "Edit";
+  renderBillsTab();
+};
 
-function toggleBillPaid(billId) {
-  const bill = state.bills.find(b => b.id === billId);
+window.toggleBillPaid = async function (billId) {
+  const bill = appState.bills.find((b) => b.id === billId);
   if (!bill) return;
 
   bill.paid = !bill.paid;
   if (bill.paid) {
-    bill.paidDate = getTodayFormatted();
-    state.transactions.unshift({
-      id: 'tx-bill-' + bill.id + '-' + Date.now(),
-      billRefId: bill.id,
-      title: `Bayar ${bill.title}`,
-      category: bill.category || 'tagihan',
-      type: 'expense',
-      amount: bill.amount,
-      date: getTodayFormatted(),
-      time: getCurrentTimeFormatted(),
-      isToday: true
+    const wallet = appState.wallets[0];
+    if (wallet) wallet.balance = Math.max(0, (Number(wallet.balance) || 0) - Number(bill.amount));
+    appState.transactions.unshift({
+      id: "tx-" + Date.now(),
+      type: "expense",
+      amount: Number(bill.amount),
+      category: bill.category || "tagihan",
+      title: `Bayar: ${bill.title}`,
+      walletId: wallet?.id || "",
+      walletName: wallet?.name || "Dompet",
+      date: new Date().toISOString()
     });
-    showToast(`Tagihan "${bill.title}" lunas & tercatat di pengeluaran!`);
+    showToast(`Tagihan "${bill.title}" lunas & dicatat!`);
   } else {
-    state.transactions = state.transactions.filter(t => t.billRefId !== bill.id);
-    showToast(`Status tagihan "${bill.title}" dikembalikan ke belum lunas`);
+    showToast(`Status "${bill.title}" dikembalikan ke belum lunas.`);
   }
 
+  await persistState(true);
   renderAll();
-}
+};
 
-function openBillModal(editId = null) {
-  const modal = document.getElementById('modal-bill');
-  const titleEl = document.getElementById('bill-modal-title');
-  const idInput = document.getElementById('bill-edit-id');
-  const nameInput = document.getElementById('bill-title-input');
-  const amountInput = document.getElementById('bill-amount-input');
-  const dueInput = document.getElementById('bill-due-input');
-  const catInput = document.getElementById('bill-category-input');
-  const delBtn = document.getElementById('bill-delete-modal-btn');
-  const submitBtn = document.getElementById('bill-submit-btn');
-
-  if (!modal) return;
-
-  if (editId) {
-    const existing = state.bills.find(b => b.id === editId);
-    if (existing) {
-      titleEl.textContent = 'Edit Pengingat Tagihan';
-      idInput.value = existing.id;
-      nameInput.value = existing.title;
-      amountInput.value = existing.amount;
-      dueInput.value = existing.due;
-      catInput.value = existing.category || 'tagihan';
-      selectBillIcon(existing.icon || '🏠');
-      delBtn.classList.remove('hidden');
-      submitBtn.textContent = 'Simpan Perubahan';
-    }
-  } else {
-    titleEl.textContent = 'Tambah Pengingat Tagihan';
-    idInput.value = '';
-    nameInput.value = '';
-    amountInput.value = '';
-    dueInput.value = '';
-    catInput.value = 'tagihan';
-    selectBillIcon('🏠');
-    delBtn.classList.add('hidden');
-    submitBtn.textContent = 'Tambah Pengingat';
-  }
-
-  renderBillManageList();
-  modal.classList.remove('hidden');
-  refreshIcons();
-}
-
-function selectBillIcon(emoji) {
-  const hiddenInput = document.getElementById('bill-icon-input');
-  if (hiddenInput) hiddenInput.value = emoji;
-
-  document.querySelectorAll('.bill-emoji-btn').forEach(btn => {
-    if (btn.getAttribute('data-emoji') === emoji) {
-      btn.className = 'bill-emoji-btn py-2 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-base flex items-center justify-center transition';
-    } else {
-      btn.className = 'bill-emoji-btn py-2 rounded-xl border border-slate-200 bg-slate-50 text-base flex items-center justify-center transition';
-    }
+window.selectBillIcon = function (emoji) {
+  document.getElementById("bill-icon-input").value = emoji;
+  document.querySelectorAll(".bill-emoji-btn").forEach((btn) => {
+    const active = btn.getAttribute("data-emoji") === emoji;
+    btn.className = `bill-emoji-btn py-2 rounded-xl text-base flex items-center justify-center transition ${
+      active ? "border-2 border-emerald-500 bg-emerald-50" : "border border-slate-200 bg-slate-50"
+    }`;
   });
-}
+};
 
-function saveBill(event) {
-  event.preventDefault();
-  const editId = document.getElementById('bill-edit-id').value;
-  const icon = document.getElementById('bill-icon-input').value || '🏠';
-  const title = document.getElementById('bill-title-input').value.trim();
-  const amount = Math.max(1000, Number(document.getElementById('bill-amount-input').value) || 0);
-  const due = document.getElementById('bill-due-input').value.trim() || 'Bulan ini';
-  const category = document.getElementById('bill-category-input').value || 'tagihan';
-
-  if (!title) return;
+window.openBillModal = function (editId = "") {
+  const modalTitle = document.getElementById("bill-modal-title");
+  const idInput = document.getElementById("bill-edit-id");
+  const titleInput = document.getElementById("bill-title-input");
+  const amountInput = document.getElementById("bill-amount-input");
+  const dueInput = document.getElementById("bill-due-input");
+  const catInput = document.getElementById("bill-category-input");
+  const delBtn = document.getElementById("bill-delete-modal-btn");
+  const subBtn = document.getElementById("bill-submit-btn");
 
   if (editId) {
-    const idx = state.bills.findIndex(b => b.id === editId);
-    if (idx !== -1) {
-      state.bills[idx] = {
-        ...state.bills[idx],
-        icon,
-        title,
-        amount,
-        due,
-        category
-      };
-      showToast(`Pengingat "${title}" diperbarui!`);
+    const b = appState.bills.find((item) => item.id === editId);
+    if (b) {
+      modalTitle.textContent = "Edit Tagihan Kost";
+      idInput.value = b.id;
+      titleInput.value = b.title;
+      amountInput.value = b.amount;
+      dueInput.value = b.due;
+      catInput.value = b.category;
+      selectBillIcon(b.icon);
+      delBtn.classList.remove("hidden");
+      subBtn.textContent = "Simpan Tagihan";
     }
   } else {
-    state.bills.push({
-      id: 'bill-' + Date.now(),
-      icon,
-      title,
-      amount,
-      due,
-      category,
-      paid: false
-    });
-    showToast(`Pengingat "${title}" ditambahkan!`);
+    modalTitle.textContent = "Tambah Pengingat Tagihan";
+    idInput.value = "";
+    titleInput.value = "";
+    amountInput.value = "";
+    dueInput.value = "Tgl 25 Tiap Bulan";
+    catInput.value = "tagihan";
+    selectBillIcon("🏠");
+    delBtn.classList.add("hidden");
+    subBtn.textContent = "Tambah Pengingat";
   }
 
-  closeModal('modal-bill');
-  renderAll();
-}
+  const manageList = document.getElementById("bill-manage-list");
+  document.getElementById("bill-manage-count").textContent = `${appState.bills.length} tagihan`;
+  manageList.innerHTML = appState.bills
+    .map(
+      (b) => `
+      <div class="flex items-center justify-between bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/70 text-xs">
+        <span>${b.icon} <strong>${b.title}</strong> • ${formatRupiah(b.amount)}</span>
+        <button type="button" onclick="openBillModal('${b.id}')" class="text-teal-700 font-extrabold hover:underline">Edit</button>
+      </div>`
+    )
+    .join("");
 
-function deleteBill(billId) {
-  state.bills = state.bills.filter(b => b.id !== billId);
-  renderAll();
-  renderBillManageList();
-  showToast('Pengingat tagihan dihapus');
-}
+  openModal("modal-bill");
+};
 
-function deleteBillFromModal() {
-  const editId = document.getElementById('bill-edit-id').value;
-  if (editId) {
-    deleteBill(editId);
-    closeModal('modal-bill');
+window.saveBill = async function (e) {
+  e.preventDefault();
+  const id = document.getElementById("bill-edit-id").value;
+  const icon = document.getElementById("bill-icon-input").value || "🏠";
+  const title = document.getElementById("bill-title-input").value.trim();
+  const amount = Number(document.getElementById("bill-amount-input").value) || 0;
+  const due = document.getElementById("bill-due-input").value.trim();
+  const category = document.getElementById("bill-category-input").value;
+
+  if (!title || amount <= 0) return;
+
+  if (id) {
+    const idx = appState.bills.findIndex((b) => b.id === id);
+    if (idx !== -1) appState.bills[idx] = { ...appState.bills[idx], icon, title, amount, due, category };
+  } else {
+    appState.bills.push({ id: "b-" + Date.now(), icon, title, amount, due, category, paid: false });
   }
-}
 
-function renderBillManageList() {
-  const listEl = document.getElementById('bill-manage-list');
-  const countEl = document.getElementById('bill-manage-count');
-  if (countEl) countEl.textContent = `${state.bills.length} tagihan`;
-  if (!listEl) return;
+  await persistState(true);
+  closeModal("modal-bill");
+  renderBillsTab();
+  showToast("Pengingat tagihan disimpan!");
+};
 
-  if (state.bills.length === 0) {
-    listEl.innerHTML = `<p class="text-xs text-slate-400 text-center py-2">Daftar tagihan kosong.</p>`;
-    return;
-  }
+window.deleteBillFromModal = async function () {
+  const id = document.getElementById("bill-edit-id").value;
+  if (!id) return;
+  appState.bills = appState.bills.filter((b) => b.id !== id);
+  await persistState(true);
+  closeModal("modal-bill");
+  renderBillsTab();
+  showToast("Tagihan dihapus.");
+};
 
-  listEl.innerHTML = state.bills.map(b => `
-    <div class="flex items-center justify-between bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/70">
-      <div class="flex items-center gap-2 min-w-0">
-        <span class="text-base">${b.icon}</span>
-        <div class="min-w-0">
-          <p class="text-xs font-extrabold text-navy-900 truncate">${escapeHtml(b.title)}</p>
-          <p class="text-[10px] font-bold text-slate-500">${formatRupiah(b.amount)} • ${escapeHtml(b.due)}</p>
-        </div>
-      </div>
-      <div class="flex items-center gap-1 shrink-0">
-        <button type="button" onclick="openBillModal('${b.id}')" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-extrabold text-navy-900 hover:bg-amber-50">
-          Edit
-        </button>
-        <button type="button" onclick="deleteBill('${b.id}')" class="px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-[10px] font-extrabold text-rose-600 hover:bg-rose-100">
-          Hapus
-        </button>
-      </div>
-    </div>
-  `).join('');
-}
-
-function adjustSplitPeople(delta) {
-  const peopleInput = document.getElementById('split-people');
-  if (!peopleInput) return;
-  const nextVal = Math.min(20, Math.max(2, (Number(peopleInput.value) || 2) + delta));
-  peopleInput.value = nextVal;
+// Kalkulator Patungan Kost
+window.adjustSplitPeople = function (delta) {
+  const inp = document.getElementById("split-people");
+  const next = Math.min(20, Math.max(2, (Number(inp.value) || 3) + delta));
+  inp.value = next;
   calculateSplit();
-}
+};
 
-function calculateSplit() {
-  const amount = Math.max(0, Number(document.getElementById('split-amount')?.value) || 0);
-  const people = Math.max(2, Number(document.getElementById('split-people')?.value) || 2);
-  const perPersonRaw = amount / people;
-  const perPersonRounded = amount === 0 ? 0 : Math.ceil(perPersonRaw / 500) * 500;
-  const outputEl = document.getElementById('split-per-person');
-  if (outputEl) outputEl.textContent = formatRupiah(perPersonRounded);
-  return { amount, people, perPersonRounded };
-}
+window.calculateSplit = function () {
+  const total = Number(document.getElementById("split-amount").value) || 0;
+  const people = Math.max(2, Number(document.getElementById("split-people").value) || 2);
+  const rawPerPerson = total / people;
+  const rounded = Math.ceil(rawPerPerson / 500) * 500;
+  document.getElementById("split-per-person").textContent = formatRupiah(rounded);
+};
 
-function copySplitToWhatsApp() {
-  const title = document.getElementById('split-title')?.value.trim() || 'Patungan Kost';
-  const { amount, people, perPersonRounded } = calculateSplit();
-  const text = `*Info Patungan Kost — ${title}*\nTotal Tagihan: ${formatRupiah(amount)}\nJumlah Orang: ${people} orang\nIuran per orang: *${formatRupiah(perPersonRounded)}*\n\nDihitung via *GuRu Kos*`;
+window.copySplitToWhatsApp = function () {
+  const title = document.getElementById("split-title").value.trim() || "Patungan Kost";
+  const total = Number(document.getElementById("split-amount").value) || 0;
+  const people = Math.max(2, Number(document.getElementById("split-people").value) || 2);
+  const perPerson = document.getElementById("split-per-person").textContent;
 
-  const temp = document.createElement('textarea');
-  temp.value = text;
-  document.body.appendChild(temp);
-  temp.select();
-  try {
-    document.execCommand('copy');
-    showToast('Rincian patungan disalin! Siap ditempel di WA.');
-  } catch (e) {
-    showToast('Gagal menyalin teks', 'error');
-  }
-  document.body.removeChild(temp);
-}
+  const text = `*Info ${title} (GuRu Kos)*
+Total Tagihan: ${formatRupiah(total)}
+Dibagi: ${people} orang
+*Iuran per orang: ${perPerson}*
+Mohon konfirmasi kalau sudah transfer ya 🙏`;
+  navigator.clipboard?.writeText(text);
+  showToast("Rincian patungan disalin ke clipboard!");
+};
 
-// -----------------------------------------------------------------------
-// RENDER TAB 5: STATISTIK, GRAFIK DONAT, MUTASI PDF & MODE TANGGAL TUA
-// -----------------------------------------------------------------------
-function toggleTanggalTua() {
-  const toggle = document.getElementById('tanggal-tua-toggle');
-  state.tanggalTuaMode = Boolean(toggle && toggle.checked);
-
-  const banner = document.getElementById('tanggal-tua-banner');
-  const dot = document.getElementById('mode-indicator-dot');
-  const modeText = document.getElementById('mode-indicator-text');
-
-  if (banner) banner.classList.toggle('hidden', !state.tanggalTuaMode);
-  if (dot) dot.className = `w-2 h-2 rounded-full ${state.tanggalTuaMode ? 'bg-rose-400 animate-pulse' : 'bg-gold-400'}`;
-  if (modeText) {
-    modeText.textContent = state.tanggalTuaMode
-      ? 'GuRu Kos • Mode Tanggal Tua'
-      : 'GuRu Kos • Mode Normal';
-  }
-
-  renderDashboard();
-  saveStateToCloud();
+// ----------------------------------------------------------------------------
+// 14. TAB 5: STATISTIK DONUT SVG, MUTASI & EKSPOR PDF
+// ----------------------------------------------------------------------------
+window.toggleTanggalTua = async function () {
+  appState.settings.tanggalTuaMode = document.getElementById("tanggal-tua-toggle").checked;
+  await persistState(true);
+  renderAll();
   showToast(
-    state.tanggalTuaMode
-      ? 'Mode Tanggal Tua aktif! 20% saldo diamankan.'
-      : 'Kembali ke Mode Normal',
-    state.tanggalTuaMode ? 'warning' : 'success'
+    appState.settings.tanggalTuaMode
+      ? "Mode Tanggal Tua AKTIF: 20% saldo diamankan!"
+      : "Mode Tanggal Tua dinonaktifkan."
   );
-}
+};
 
-function selectDonutCategory(catId) {
-  selectedChartCategory = selectedChartCategory === catId ? null : catId;
-  renderStats();
-}
+window.nextTip = function () {
+  currentTipIdx = (currentTipIdx + 1) % HEMAT_TIPS.length;
+  document.getElementById("hemat-tip-text").textContent = HEMAT_TIPS[currentTipIdx];
+};
 
-function renderStats() {
-  const spentMap = getCategorySpentMap();
-  const entries = Object.entries(state.categories)
-    .map(([id, cat]) => ({ id, ...cat, amount: spentMap[id] || 0 }))
-    .filter(item => item.amount > 0)
-    .sort((a, b) => b.amount - a.amount);
-
-  const grandExpense = entries.reduce((sum, item) => sum + item.amount, 0);
-  const svgEl = document.getElementById('svg-donut-chart');
-  const badgeEl = document.getElementById('chart-selected-badge');
-  const centerLabelEl = document.getElementById('donut-center-label');
-  const centerValEl = document.getElementById('donut-center-value');
-  const breakdownEl = document.getElementById('category-breakdown-list');
-
-  if (selectedChartCategory && !spentMap[selectedChartCategory]) {
-    selectedChartCategory = null;
-  }
-
-  const selectedItem = selectedChartCategory
-    ? entries.find(e => e.id === selectedChartCategory)
-    : null;
-
-  if (badgeEl) {
-    badgeEl.textContent = selectedItem ? `${selectedItem.icon} ${selectedItem.name}` : 'Semua Pos';
-  }
-  if (centerLabelEl) {
-    centerLabelEl.textContent = selectedItem ? selectedItem.name : 'Total Keluar';
-  }
-  if (centerValEl) {
-    centerValEl.textContent = formatRupiah(selectedItem ? selectedItem.amount : grandExpense);
-  }
-
-  if (svgEl) {
-    const radius = 72;
-    const circumference = 2 * Math.PI * radius;
-
-    if (grandExpense === 0) {
-      svgEl.innerHTML = `
-        <circle cx="100" cy="100" r="${radius}" fill="none" stroke="#e2e8f0" stroke-width="24" />
-      `;
-    } else {
-      let offset = 0;
-      svgEl.innerHTML = entries.map(item => {
-        const fraction = item.amount / grandExpense;
-        const dashLength = fraction * circumference;
-        const isDimmed = selectedChartCategory && selectedChartCategory !== item.id;
-        const segment = `
-          <circle
-            cx="100"
-            cy="100"
-            r="${radius}"
-            fill="none"
-            stroke="${item.color}"
-            stroke-width="${selectedChartCategory === item.id ? '28' : '24'}"
-            stroke-dasharray="${dashLength} ${circumference}"
-            stroke-dashoffset="${-offset}"
-            opacity="${isDimmed ? '0.3' : '1'}"
-            class="cursor-pointer transition-all duration-300"
-            onclick="selectDonutCategory('${item.id}')"
-          />
-        `;
-        offset += dashLength;
-        return segment;
-      }).join('');
-    }
-  }
-
-  if (breakdownEl) {
-    if (entries.length === 0) {
-      breakdownEl.innerHTML = `<p class="text-center text-xs text-slate-400 py-3">Belum ada pengeluaran tercatat. Grafik akan terisi otomatis saat ada transaksi keluar.</p>`;
-    } else {
-      breakdownEl.innerHTML = entries.map(item => {
-        const pct = grandExpense > 0 ? Math.round((item.amount / grandExpense) * 100) : 0;
-        const active = selectedChartCategory === item.id;
-        return `
-          <button type="button" onclick="selectDonutCategory('${item.id}')"
-            class="w-full flex items-center justify-between px-3 py-2 rounded-xl text-left transition ${active ? 'bg-emerald-50 border border-emerald-200' : 'hover:bg-slate-50'}">
-            <div class="flex items-center gap-2 min-w-0">
-              <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${item.color}"></span>
-              <span class="text-xs font-extrabold text-navy-900 truncate">${item.icon} ${escapeHtml(item.name)}</span>
-            </div>
-            <div class="flex items-center gap-2 shrink-0 ml-2">
-              <span class="text-[11px] font-bold text-slate-400">${pct}%</span>
-              <span class="text-xs font-black text-navy-900">${formatRupiah(item.amount)}</span>
-            </div>
-          </button>
-        `;
-      }).join('');
-    }
-  }
-
-  renderExpenseMutations();
-}
-
-function setMutationFilter(filter) {
-  state.mutationFilter = filter;
-  const filters = ['all', 'makan', 'tagihan', 'harian', 'tabungan', 'hiburan', 'lainlain'];
-  filters.forEach(f => {
-    const btn = document.getElementById(`mut-filter-${f}`);
+window.setMutationFilter = function (cat) {
+  currentMutationFilter = cat;
+  ["all", "makan", "tagihan", "harian", "tabungan", "hiburan", "lainlain"].forEach((k) => {
+    const btn = document.getElementById(`mut-filter-${k}`);
     if (!btn) return;
-    if (f === filter) {
-      btn.className = 'px-2.5 py-1 rounded-xl text-[11px] font-extrabold bg-navy-900 text-white shrink-0 transition';
+    btn.className =
+      k === cat
+        ? "px-2.5 py-1 rounded-xl text-[11px] font-extrabold bg-navy-900 text-white shrink-0 transition"
+        : "px-2.5 py-1 rounded-xl text-[11px] font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0 transition";
+  });
+  renderReportTab();
+};
+
+function renderReportTab() {
+  const toggle = document.getElementById("tanggal-tua-toggle");
+  if (toggle) toggle.checked = Boolean(appState.settings.tanggalTuaMode);
+
+  const expenses = (appState.transactions || []).filter((t) => t.type === "expense");
+  const totalExpense = expenses.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+
+  // Hitung proporsi per kategori
+  const catTotals = Object.keys(CATEGORY_META).map((k) => {
+    const sum = expenses
+      .filter((t) => t.category === k)
+      .reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    return { key: k, ...CATEGORY_META[k], sum };
+  });
+
+  // Render SVG Donut
+  const svg = document.getElementById("svg-donut-chart");
+  if (svg) {
+    const radius = 70;
+    const circumference = 2 * Math.PI * radius;
+    let offset = 0;
+
+    if (totalExpense <= 0) {
+      svg.innerHTML = `<circle cx="100" cy="100" r="${radius}" fill="transparent" stroke="#E2E8F0" stroke-width="24"></circle>`;
     } else {
-      btn.className = 'px-2.5 py-1 rounded-xl text-[11px] font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0 transition';
+      svg.innerHTML = catTotals
+        .filter((c) => c.sum > 0)
+        .map((c) => {
+          const sliceLen = (c.sum / totalExpense) * circumference;
+          const el = `<circle cx="100" cy="100" r="${radius}" fill="transparent" stroke="${c.color}" stroke-width="24" stroke-dasharray="${sliceLen} ${circumference}" stroke-dashoffset="-${offset}"></circle>`;
+          offset += sliceLen;
+          return el;
+        })
+        .join("");
     }
-  });
-  renderExpenseMutations();
-}
-
-function getFilteredExpenseMutations() {
-  return state.transactions.filter(tx => {
-    if (tx.type !== 'expense') return false;
-    if (state.mutationFilter === 'all') return true;
-    return tx.category === state.mutationFilter;
-  });
-}
-
-function renderExpenseMutations() {
-  const listEl = document.getElementById('expense-mutation-list');
-  const countBadge = document.getElementById('mutation-count-badge');
-  const totalEl = document.getElementById('mutation-total-text');
-
-  const expenses = getFilteredExpenseMutations();
-  const total = expenses.reduce((sum, tx) => sum + tx.amount, 0);
-
-  if (countBadge) countBadge.textContent = `${expenses.length} Transaksi`;
-  if (totalEl) totalEl.textContent = formatRupiah(total);
-  if (!listEl) return;
-
-  if (expenses.length === 0) {
-    listEl.innerHTML = `<p class="text-center text-xs text-slate-400 py-4">Belum ada mutasi pengeluaran pada pos ini.</p>`;
-    return;
   }
 
-  listEl.innerHTML = expenses.map(tx => {
-    const cat = state.categories[tx.category] || state.categories.lainlain;
-    return `
-      <div class="py-2.5 flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2.5 min-w-0">
-          <span class="w-8 h-8 rounded-xl ${cat.bgLight} flex items-center justify-center text-sm shrink-0">${cat.icon}</span>
-          <div class="min-w-0">
-            <p class="text-xs font-extrabold text-navy-900 truncate">${escapeHtml(tx.title)}</p>
-            <p class="text-[10px] text-slate-400 font-medium">${escapeHtml(cat.name)} • ${escapeHtml(tx.date || getTodayFormatted())}</p>
-          </div>
-        </div>
-        <span class="text-xs font-black text-rose-600 shrink-0">-${formatRupiah(tx.amount)}</span>
-      </div>
-    `;
-  }).join('');
+  document.getElementById("donut-center-value").textContent = formatRupiah(totalExpense);
+
+  // Breakdown List
+  const breakdown = document.getElementById("category-breakdown-list");
+  if (breakdown) {
+    breakdown.innerHTML = catTotals
+      .map((c) => {
+        const pct = totalExpense > 0 ? Math.round((c.sum / totalExpense) * 100) : 0;
+        return `
+          <div class="flex items-center justify-between text-xs py-1">
+            <div class="flex items-center gap-2">
+              <span class="w-2.5 h-2.5 rounded-full" style="background:${c.color}"></span>
+              <span class="font-bold text-navy-900">${c.icon} ${c.label}</span>
+            </div>
+            <div class="text-right">
+              <strong class="text-navy-900">${formatRupiah(c.sum)}</strong>
+              <span class="text-[10px] text-slate-400 ml-1">(${pct}%)</span>
+            </div>
+          </div>`;
+      })
+      .join("");
+  }
+
+  // Mutasi Pengeluaran
+  const filteredMutations =
+    currentMutationFilter === "all"
+      ? expenses
+      : expenses.filter((t) => t.category === currentMutationFilter);
+
+  const mutTotal = filteredMutations.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+  document.getElementById("mutation-count-badge").textContent = `${filteredMutations.length} Transaksi`;
+  document.getElementById("mutation-total-text").textContent = formatRupiah(mutTotal);
+
+  const mutList = document.getElementById("expense-mutation-list");
+  if (mutList) {
+    if (filteredMutations.length === 0) {
+      mutList.innerHTML = `<p class="text-center text-xs text-slate-400 py-5">Tidak ada mutasi pengeluaran pada filter ini.</p>`;
+    } else {
+      mutList.innerHTML = filteredMutations
+        .map((t) => {
+          const meta = CATEGORY_META[t.category] || CATEGORY_META.lainlain;
+          const dt = new Date(t.date).toLocaleDateString("id-ID", { day: "2-digit", month: "short" });
+          return `
+            <div class="py-2.5 flex items-center justify-between text-xs">
+              <div>
+                <p class="font-extrabold text-navy-900">${meta.icon} ${t.title}</p>
+                <p class="text-[10px] text-slate-400">${dt} • ${meta.label}</p>
+              </div>
+              <span class="font-black text-rose-600">-${formatRupiah(t.amount)}</span>
+            </div>`;
+        })
+        .join("");
+    }
+  }
 }
 
-function exportMutationPDF() {
-  const expenses = getFilteredExpenseMutations();
-  if (expenses.length === 0) {
-    showToast('Belum ada mutasi pengeluaran untuk diunduh!', 'warning');
-    return;
-  }
+window.exportMutationPDF = function () {
+  const expenses = (appState.transactions || []).filter(
+    (t) => t.type === "expense" && (currentMutationFilter === "all" || t.category === currentMutationFilter)
+  );
+  const total = expenses.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+  const todayStr = new Date().toLocaleDateString("id-ID", { day: "2-digit", month: "long", year: "numeric" });
 
-  const { balance, dailySafe, days } = getFinancialSummary();
-  const totalMutation = expenses.reduce((s, tx) => s + tx.amount, 0);
-  const fileName = `Mutasi-GuRuKos-${state.userName.replace(/\s+/g, '_')}.pdf`;
+  document.getElementById("pdf-preview-date").textContent = todayStr;
+  document.getElementById("pdf-preview-user").textContent = appState.profile?.name || "Gusti Aldi";
+  document.getElementById("pdf-preview-total").textContent = formatRupiah(total);
 
-  const prevDate = document.getElementById('pdf-preview-date');
-  const prevUser = document.getElementById('pdf-preview-user');
-  const prevTotal = document.getElementById('pdf-preview-total');
-  const prevTbody = document.getElementById('pdf-preview-tbody');
+  const tbody = document.getElementById("pdf-preview-tbody");
+  tbody.innerHTML =
+    expenses.length === 0
+      ? `<tr><td colspan="5" class="py-3 text-center text-slate-400">Belum ada pengeluaran</td></tr>`
+      : expenses
+          .map((t, i) => {
+            const meta = CATEGORY_META[t.category] || CATEGORY_META.lainlain;
+            const dt = new Date(t.date).toLocaleDateString("id-ID", { day: "2-digit", month: "short" });
+            return `
+              <tr>
+                <td class="py-1.5 px-2">${i + 1}</td>
+                <td class="py-1.5 px-2">${dt}</td>
+                <td class="py-1.5 px-2 font-semibold">${t.title}</td>
+                <td class="py-1.5 px-2">${meta.label}</td>
+                <td class="py-1.5 px-2 text-right font-bold text-rose-600">${formatRupiah(t.amount)}</td>
+              </tr>`;
+          })
+          .join("");
 
-  if (prevDate) prevDate.textContent = getTodayFormatted();
-  if (prevUser) prevUser.textContent = `${state.userName} (${state.kostName})`;
-  if (prevTotal) prevTotal.textContent = formatRupiah(totalMutation);
-
-  if (prevTbody) {
-    prevTbody.innerHTML = expenses.map((tx, idx) => {
-      const cat = state.categories[tx.category] || state.categories.lainlain;
-      return `
-        <tr>
-          <td class="py-1.5 px-2 text-slate-600">${idx + 1}</td>
-          <td class="py-1.5 px-2 text-slate-600 whitespace-nowrap">${escapeHtml(tx.date || getTodayFormatted())}</td>
-          <td class="py-1.5 px-2 font-bold text-navy-900">${escapeHtml(tx.title)}</td>
-          <td class="py-1.5 px-2 text-slate-600">${escapeHtml(cat.name)}</td>
-          <td class="py-1.5 px-2 text-right font-extrabold text-rose-600 whitespace-nowrap">${formatRupiah(tx.amount)}</td>
-        </tr>
-      `;
-    }).join('');
-  }
-
+  // Generate PDF via jsPDF jika tersedia
   if (window.jspdf && window.jspdf.jsPDF) {
-    try {
-      const { jsPDF } = window.jspdf;
-      const doc = new jsPDF();
+    const { jsPDF } = window.jspdf;
+    const docPdf = new jsPDF();
+    docPdf.setFontSize(14);
+    docPdf.text("GuRu Kos — Laporan Mutasi Pengeluaran", 14, 18);
+    docPdf.setFontSize(10);
+    docPdf.text(`Penghuni: ${appState.profile?.name || "Gusti Aldi"} | Tanggal: ${todayStr}`, 14, 25);
 
-      doc.setFillColor(10, 34, 64);
-      doc.rect(0, 0, 210, 32, 'F');
-      doc.setTextColor(255, 255, 255);
-      doc.setFontSize(16);
-      doc.setFont('helvetica', 'bold');
-      doc.text('GuRu Kos — Laporan Mutasi Pengeluaran', 14, 15);
-      doc.setFontSize(9);
-      doc.setFont('helvetica', 'normal');
-      doc.text(`BY GUSTI ALDI ROMADHONI  |  Penghuni: ${state.userName} (${state.kostName})`, 14, 23);
-
-      doc.setTextColor(30, 41, 59);
-      doc.setFontSize(10);
-      doc.text(`Sisa Saldo Aktif: ${formatRupiah(balance)}`, 14, 42);
-      doc.text(`Jatah Harian Aman (H-${days}): ${formatRupiah(dailySafe)} / hari`, 14, 48);
-      doc.text(`Total Mutasi Keluar: ${formatRupiah(totalMutation)}`, 14, 54);
-
-      const rows = expenses.map((tx, index) => {
-        const cat = state.categories[tx.category] || state.categories.lainlain;
-        return [
-          index + 1,
-          tx.date || getTodayFormatted(),
-          tx.title,
-          cat.name,
-          formatRupiah(tx.amount)
-        ];
+    if (typeof docPdf.autoTable === "function") {
+      docPdf.autoTable({
+        startY: 32,
+        head: [["No", "Tanggal", "Keterangan", "Pos Anggaran", "Nominal"]],
+        body: expenses.map((t, idx) => [
+          idx + 1,
+          new Date(t.date).toLocaleDateString("id-ID"),
+          t.title,
+          (CATEGORY_META[t.category] || CATEGORY_META.lainlain).label,
+          formatRupiah(t.amount)
+        ])
       });
-
-      if (typeof doc.autoTable === 'function') {
-        doc.autoTable({
-          startY: 60,
-          head: [['No', 'Tanggal', 'Keterangan', 'Pos Anggaran', 'Nominal']],
-          body: rows,
-          theme: 'grid',
-          headStyles: { fillColor: [0, 158, 96], textColor: 255, fontStyle: 'bold' },
-          styles: { fontSize: 9, cellPadding: 3 }
-        });
-      }
-
-      if (currentPdfBlobUrl) {
-        URL.revokeObjectURL(currentPdfBlobUrl);
-      }
-      const pdfBlob = doc.output('blob');
-      currentPdfBlobUrl = URL.createObjectURL(pdfBlob);
-
-      const directLink = document.getElementById('pdf-direct-download-link');
-      if (directLink) {
-        directLink.href = currentPdfBlobUrl;
-        directLink.setAttribute('download', fileName);
-      }
-
-      doc.save(fileName);
-    } catch (err) {
-      // Tetap buka modal pratinjau agar pengguna bisa cetak / simpan PDF
     }
+
+    const blob = docPdf.output("blob");
+    if (lastGeneratedPdfBlobUrl) URL.revokeObjectURL(lastGeneratedPdfBlobUrl);
+    lastGeneratedPdfBlobUrl = URL.createObjectURL(blob);
+
+    const dlLink = document.getElementById("pdf-direct-download-link");
+    if (dlLink) dlLink.href = lastGeneratedPdfBlobUrl;
   }
 
-  const modal = document.getElementById('modal-pdf-preview');
-  if (modal) modal.classList.remove('hidden');
-  refreshIcons();
-  showToast('Laporan mutasi siap diunduh atau dicetak!');
-}
+  openModal("modal-pdf-preview");
+};
 
-function openPdfInNewTab() {
-  if (currentPdfBlobUrl) {
-    window.open(currentPdfBlobUrl, '_blank');
+window.openPdfInNewTab = function () {
+  if (lastGeneratedPdfBlobUrl) {
+    window.open(lastGeneratedPdfBlobUrl, "_blank");
   } else {
     window.print();
   }
-}
+};
 
-function nextTip() {
-  state.tipIndex = (state.tipIndex + 1) % state.tips.length;
-  const tipEl = document.getElementById('hemat-tip-text');
-  if (tipEl) tipEl.textContent = state.tips[state.tipIndex];
-}
-
-// -----------------------------------------------------------------------
-// INISIALISASI GLOBAL & EKSPOR FUNGSI KE WINDOW
-// -----------------------------------------------------------------------
+// ----------------------------------------------------------------------------
+// 15. RENDER KESELURUHAN & INISIALISASI AWAL
+// ----------------------------------------------------------------------------
 function renderAll() {
-  renderDashboard();
-  renderBudgets();
-  renderAccount();
-  renderBills();
-  renderStats();
-  calculateSplit();
+  renderHeaderAndHome();
+  renderBudgetTab();
+  renderAccountTab();
+  renderBillsTab();
+  renderReportTab();
   refreshIcons();
-  saveStateToCloud();
 }
 
-Object.assign(window, {
-  handleAuthSubmit,
-  toggleAuthPassword,
-  toggleAuthMode,
-  switchTab,
-  logoutApp,
-  toggleHideBalance,
-  toggleQuickPresetEditMode,
-  openQuickPresetModal,
-  triggerQuickPreset,
-  deleteQuickPreset,
-  selectQuickPresetIcon,
-  saveQuickPreset,
-  deleteQuickPresetFromModal,
-  setTxFilter,
-  deleteTransaction,
-  openAddTxModal,
-  setTxType,
-  submitTransaction,
-  changeDaysRemaining,
-  openEditTotalBudgetModal,
-  openEditSingleBudgetModal,
-  saveSingleBudget,
-  applyQuickTotalPreset,
-  onMasterTotalBudgetInput,
-  saveTotalBudget,
-  openEditProfileModal,
-  saveProfile,
-  openWalletModal,
-  saveWallet,
-  deleteWallet,
-  openChangePasswordModal,
-  saveNewPassword,
-  exportBackupJSON,
-  importBackupJSON,
-  openResetConfirmModal,
-  confirmResetAllData,
-  toggleBillEditMode,
-  openBillModal,
-  toggleBillPaid,
-  selectBillIcon,
-  saveBill,
-  deleteBill,
-  deleteBillFromModal,
-  adjustSplitPeople,
-  calculateSplit,
-  copySplitToWhatsApp,
-  toggleTanggalTua,
-  selectDonutCategory,
-  setMutationFilter,
-  exportMutationPDF,
-  openPdfInNewTab,
-  nextTip,
-  closeModal
-});
+document.addEventListener("DOMContentLoaded", async () => {
+  refreshIcons();
+  updateDbStatusUI(IS_CLOUD_CONFIGURED ? "connected" : "local", IS_CLOUD_CONFIGURED ? "Cloud Aktif" : "Siap Login");
 
-window.addEventListener('DOMContentLoaded', async () => {
-  clearAuthFormFields();
-  setupPWAInstall();
-  renderAll();
-  await initCloudDatabase();
-});
-
-window.addEventListener('pageshow', () => {
-  if (!state.isLoggedIn) {
-    clearAuthFormFields();
+  const savedSession = localStorage.getItem("gurukos_active_session");
+  if (savedSession) {
+    const record = await fetchUserRecord(savedSession);
+    if (record) {
+      currentUserKey = savedSession;
+      appState = { ...createDefaultUserData(), ...record };
+      enterMainApp();
+    }
   }
 });
