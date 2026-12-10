@@ -244,13 +244,13 @@
                 <h2 id="auth-form-title" class="text-base font-extrabold text-navy-900">Masuk ke Akun</h2>
                 <span id="db-status-badge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">
                   <span id="db-status-dot" class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
-                  <span id="db-status-text">Menghubungkan DB...</span>
+                  <span id="db-status-text">Menghubungkan Cloud DB...</span>
                 </span>
               </div>
-              <p id="auth-form-subtitle" class="text-[11px] text-slate-500 mt-0.5">Daftar akun baru atau masuk dengan akun yang sudah tersimpan</p>
+              <p id="auth-form-subtitle" class="text-[11px] text-slate-500 mt-0.5">1 Database Cloud terpadu — sinkron otomatis di Laptop & HP</p>
             </div>
             <span class="w-9 h-9 rounded-2xl bg-emerald-50 border border-emerald-200/70 flex items-center justify-center text-emerald-600 shrink-0">
-              <i id="auth-header-icon" data-lucide="shield-check" class="w-4 h-4"></i>
+              <i id="auth-header-icon" data-lucide="cloud-check" class="w-4 h-4"></i>
             </span>
           </div>
 
@@ -276,7 +276,7 @@
             <div>
               <div class="flex justify-between items-center mb-1">
                 <label class="text-xs font-bold text-navy-900">Kata Sandi</label>
-                <span class="text-[11px] font-semibold text-teal-600">Terenkripsi SHA-256</span>
+                <span class="text-[11px] font-semibold text-teal-600">Cloud Sync SHA-256</span>
               </div>
               <div class="relative">
                 <i data-lucide="lock" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
@@ -306,7 +306,7 @@
         </div>
 
         <p class="relative z-10 text-center text-[11px] text-slate-700 font-semibold mt-3">
-          © 2026 <strong class="text-navy-900">GuRu Kos</strong> • Solusi Finansial Anak Kost
+          © 2026 <strong class="text-navy-900">GuRu Kos</strong> • Sinkronisasi Real-Time 1 Database
         </p>
       </div>
 
@@ -342,13 +342,19 @@
             <div class="min-w-0">
               <div class="flex items-center gap-1.5">
                 <span id="mode-indicator-dot" class="w-2 h-2 rounded-full bg-gold-400"></span>
-                <p id="mode-indicator-text" class="text-[11px] font-bold text-emerald-100 truncate">GuRu Kos • Mode Normal</p>
+                <p id="mode-indicator-text" class="text-[11px] font-bold text-emerald-100 truncate">GuRu Kos • Cloud Sync Aktif</p>
               </div>
               <h2 id="user-greeting" class="text-base font-extrabold text-white tracking-tight truncate">Halo, Gusti Aldi 👋</h2>
             </div>
           </div>
 
           <div class="flex items-center gap-1.5 shrink-0 relative z-10">
+            <!-- Indikator Real-time Cloud Sync Laptop <-> HP -->
+            <button type="button" onclick="forceCloudSyncNow()" id="header-sync-pill" title="Sinkronisasi Real-Time 1 Database (Laptop & HP)" class="bg-white/15 hover:bg-white/25 text-emerald-100 border border-white/20 px-2 py-1.5 rounded-xl text-[10px] font-extrabold flex items-center gap-1 backdrop-blur-xs transition">
+              <span id="header-sync-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+              <span id="header-sync-label">Cloud</span>
+            </button>
+
             <button onclick="switchTab('anggaran')" class="bg-white/15 hover:bg-white/25 text-gold-300 border border-white/20 px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold backdrop-blur-xs transition">
               <span id="header-days-badge">H-30</span>
             </button>
@@ -364,15 +370,21 @@
 
           <!-- TAB 1: BERANDA -->
           <section id="tab-beranda" class="space-y-5 animate-tab">
+            <!-- KARTU SALDO TERINTEGRASI DOMPET & REKENING KOST -->
             <div class="bg-gradient-to-br from-[#0A2240] via-[#0D5C63] to-[#009E60] text-white rounded-3xl p-5 shadow-lg shadow-emerald-950/15 relative overflow-hidden">
               <div class="absolute -right-8 -top-8 w-32 h-32 rounded-full bg-gold-400/20 blur-xl pointer-events-none"></div>
               <div class="absolute -left-10 -bottom-10 w-36 h-36 rounded-full bg-teal-300/15 blur-xl pointer-events-none"></div>
 
               <div class="flex items-center justify-between relative z-10">
-                <div class="flex items-center gap-2">
+                <div class="flex items-center gap-1.5">
                   <span class="text-xs font-semibold text-emerald-100">Sisa Saldo Aktif</span>
                   <button type="button" onclick="toggleHideBalance()" class="p-1 rounded-lg bg-white/10 hover:bg-white/20 text-emerald-100 transition" title="Sembunyikan/Tampilkan Saldo">
                     <i id="eye-icon" data-lucide="eye" class="w-3.5 h-3.5"></i>
+                  </button>
+                  <!-- TOMBOL EDIT & KONFIGURASI SALDO DOMPET / REKENING KOST -->
+                  <button type="button" onclick="openBalanceConfigModal()" class="px-2 py-0.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 text-gold-300 text-[10px] font-extrabold flex items-center gap-1 transition active:scale-95" title="Edit Saldo & Konfigurasi Dompet / Rekening Kost">
+                    <i data-lucide="sliders-horizontal" class="w-3 h-3"></i>
+                    <span>Edit & Atur</span>
                   </button>
                 </div>
                 <span id="card-days-pill" class="text-[11px] font-extrabold bg-white/15 border border-white/20 text-gold-300 px-3 py-1 rounded-full">
@@ -380,11 +392,30 @@
                 </span>
               </div>
 
-              <h1 id="total-balance-display" class="text-3xl font-black tracking-tight mt-1 relative z-10">
-                Rp 0
-              </h1>
+              <!-- Nominal Utama + Tombol Ketuk Edit Cepat -->
+              <div class="flex items-center justify-between gap-2 mt-1 relative z-10">
+                <h1 id="total-balance-display" onclick="openBalanceConfigModal()" title="Ketuk untuk edit saldo atau atur dompet/rekening" class="text-3xl font-black tracking-tight cursor-pointer hover:text-gold-200 transition">
+                  Rp 0
+                </h1>
+                <button type="button" onclick="openBalanceConfigModal()" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white shrink-0 transition active:scale-90" title="Sesuaikan Saldo & Dompet">
+                  <i data-lucide="pencil" class="w-4 h-4 text-gold-300"></i>
+                </button>
+              </div>
 
-              <div class="mt-4 bg-white/12 backdrop-blur-md border border-white/15 rounded-2xl p-3.5 relative z-10">
+              <!-- Strip Terkonfigurasi dengan Dompet & Rekening Kost -->
+              <div class="mt-2.5 flex items-center justify-between gap-2 bg-black/20 border border-white/10 rounded-xl px-2.5 py-1.5 relative z-10">
+                <div id="home-wallet-pills" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar text-[10px] font-bold text-emerald-50">
+                  <span class="inline-flex items-center gap-1 bg-white/10 px-2 py-0.5 rounded-md shrink-0">
+                    <i data-lucide="wallet" class="w-3 h-3 text-gold-300"></i>
+                    <span>Tersinkron ke Dompet & Rekening</span>
+                  </span>
+                </div>
+                <button type="button" onclick="openBalanceConfigModal()" class="text-[10px] font-extrabold text-gold-300 hover:underline shrink-0">
+                  Konfigurasi →
+                </button>
+              </div>
+
+              <div class="mt-3 bg-white/12 backdrop-blur-md border border-white/15 rounded-2xl p-3.5 relative z-10">
                 <div class="flex items-center justify-between">
                   <span class="text-xs font-bold text-emerald-100 flex items-center gap-1.5">
                     <i data-lucide="shield-check" class="w-4 h-4 text-gold-400"></i>
@@ -526,7 +557,7 @@
               <div class="flex items-center justify-between">
                 <div>
                   <h3 class="text-sm font-extrabold text-navy-900">Dompet & Rekening Kost</h3>
-                  <p class="text-[11px] text-slate-500">Atur pembagian simpanan tunai, bank & e-wallet</p>
+                  <p class="text-[11px] text-slate-500">Terhubung langsung dengan Saldo Aktif di Beranda</p>
                 </div>
                 <button onclick="openWalletModal()" class="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-extrabold flex items-center gap-1 transition active:scale-95">
                   <i data-lucide="plus" class="w-3.5 h-3.5"></i>
@@ -588,10 +619,10 @@
             <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs space-y-2.5">
               <div class="flex items-center justify-between">
                 <div>
-                  <h3 class="text-sm font-extrabold text-navy-900">Cloud Database & Cadangan</h3>
-                  <p id="cloud-sync-subtitle" class="text-[11px] text-slate-500">Tersinkronisasi otomatis ke database akun</p>
+                  <h3 class="text-sm font-extrabold text-navy-900">1 Database Cloud (Laptop & HP)</h3>
+                  <p id="cloud-sync-subtitle" class="text-[11px] text-slate-500">Otomatis sinkron lintas perangkat secara real-time</p>
                 </div>
-                <span id="cloud-sync-badge" class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Cloud Sync</span>
+                <span id="cloud-sync-badge" class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Cloud Live</span>
               </div>
 
               <div class="grid grid-cols-2 gap-2">
@@ -813,7 +844,85 @@
 
       </div>
 
-      <!-- MODAL 1: + CATAT TRANSAKSI -->
+      <!-- =================================================================== -->
+      <!-- MODAL BARU: EDIT SALDO BERANDA & KONFIGURASI DOMPET / REKENING KOST -->
+      <!-- =================================================================== -->
+      <div id="modal-balance-config" class="hidden absolute inset-0 bg-navy-900/60 backdrop-blur-xs z-50 flex items-end justify-center">
+        <div class="bg-white w-full max-h-[90vh] overflow-y-auto rounded-t-3xl p-5 space-y-4 animate-tab shadow-2xl">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-base font-extrabold text-navy-900">Edit Saldo & Dompet Kost</h3>
+              <p class="text-[11px] text-slate-500">Saldo Beranda terkonfigurasi otomatis dengan Dompet & Rekening Kost</p>
+            </div>
+            <button type="button" onclick="closeModal('modal-balance-config')" class="p-1.5 rounded-full bg-slate-100 text-slate-500 hover:text-navy-900">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+
+          <!-- Ringkasan Keterkaitan Saldo, Pemasukan, Pengeluaran & Dompet -->
+          <div class="bg-gradient-to-br from-[#0A2240] via-[#0D5C63] to-[#009E60] text-white rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <div>
+                <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-100 block">Total Saldo Aktif Beranda</span>
+                <strong id="cfg-total-balance-preview" class="text-2xl font-black text-white">Rp 0</strong>
+              </div>
+              <span class="px-2.5 py-1 rounded-xl bg-white/15 border border-white/20 text-gold-300 text-[10px] font-extrabold">
+                100% Sinkron
+              </span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 pt-2 border-t border-white/15 text-[11px]">
+              <div class="bg-white/10 rounded-xl px-2.5 py-1.5">
+                <span class="text-emerald-100 block text-[10px]">Total Pemasukan</span>
+                <strong id="cfg-total-income-preview" class="text-emerald-300 font-extrabold">+ Rp 0</strong>
+              </div>
+              <div class="bg-white/10 rounded-xl px-2.5 py-1.5">
+                <span class="text-emerald-100 block text-[10px]">Total Pengeluaran</span>
+                <strong id="cfg-total-expense-preview" class="text-rose-200 font-extrabold">- Rp 0</strong>
+              </div>
+            </div>
+          </div>
+
+          <!-- Mode Konfigurasi Saldo -->
+          <div class="bg-slate-50 border border-slate-200/80 rounded-2xl p-3 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-extrabold text-navy-900">Mode Sinkronisasi Saldo</span>
+              <span class="text-[10px] font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-full border border-teal-200">Otomatis</span>
+            </div>
+            <p class="text-[11px] text-slate-600 leading-relaxed">
+              Setiap transaksi <strong>Pemasukan (+)</strong> dan <strong>Pengeluaran (-)</strong> akan otomatis menambah atau mengurangi saldo dompet yang dipilih, sehingga total saldo di Beranda selalu sama dengan gabungan Dompet & Rekening Kost.
+            </p>
+          </div>
+
+          <!-- Edit Cepat Saldo Tiap Dompet / Rekening Kost -->
+          <form onsubmit="saveBalanceAndWalletsConfig(event)" class="space-y-3">
+            <div class="flex items-center justify-between">
+              <label class="text-xs font-extrabold text-navy-900">Rincian Saldo Dompet & Rekening Kost</label>
+              <button type="button" onclick="closeModal('modal-balance-config'); openWalletModal();" class="text-[11px] font-extrabold text-emerald-700 hover:underline flex items-center gap-1">
+                <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+                <span>Tambah Akun Baru</span>
+              </button>
+            </div>
+
+            <div id="cfg-wallets-editor-list" class="space-y-2.5 max-h-56 overflow-y-auto pr-1"></div>
+
+            <!-- Opsi Catat Selisih sebagai Penyesuaian Transaksi -->
+            <label class="flex items-start gap-2.5 p-3 rounded-2xl bg-amber-50/80 border border-amber-200/80 cursor-pointer">
+              <input id="cfg-record-adjustment-tx" type="checkbox" checked class="mt-0.5 rounded text-emerald-600 focus:ring-emerald-500" />
+              <div class="text-[11px]">
+                <span class="font-extrabold text-navy-900 block">Catat selisih sebagai Riwayat Transaksi</span>
+                <span class="text-slate-600">Jika saldo diubah manual, otomatis tercatat sebagai Pemasukan/Pengeluaran penyesuaian agar mutasi tetap akurat.</span>
+              </div>
+            </label>
+
+            <button type="submit" class="w-full py-3.5 bg-gradient-to-r from-[#009E60] to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-extrabold text-sm rounded-2xl shadow-md transition active:scale-[0.98]">
+              Simpan Konfigurasi Saldo
+            </button>
+          </form>
+        </div>
+      </div>
+
+      <!-- MODAL 1: + CATAT TRANSAKSI (TERHUBUNG DOMPET / REKENING KOST) -->
       <div id="modal-add-tx" class="hidden absolute inset-0 bg-navy-900/55 backdrop-blur-xs z-50 flex items-end justify-center">
         <div class="bg-white w-full rounded-t-3xl p-5 space-y-4 animate-tab shadow-2xl">
           <div class="flex items-center justify-between">
@@ -836,6 +945,12 @@
             <div>
               <label class="block text-xs font-bold text-navy-900 mb-1">Nominal (Rp)</label>
               <input id="tx-amount" type="number" required min="500" placeholder="Contoh: 25000" class="w-full px-4 py-3 rounded-2xl border border-slate-200 text-lg font-black text-navy-900 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            </div>
+
+            <!-- PILIH DOMPET / REKENING KOST SUMBER / TUJUAN -->
+            <div>
+              <label id="tx-wallet-label" class="block text-xs font-bold text-navy-900 mb-1">Dompet / Rekening Kost</label>
+              <select id="tx-wallet" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-navy-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"></select>
             </div>
 
             <div id="tx-category-wrapper">
