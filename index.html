@@ -67,7 +67,7 @@
 
   <!-- Bingkai Ponsel Responsif di Tengah Layar -->
   <div class="min-h-screen flex justify-center items-start md:py-5">
-    <div id="app-shell" class="w-full max-w-md bg-slate-50 min-h-screen md:min-h-[840px] md:h-[855px] md:rounded-[2.4rem] md:shadow-[0_25px_70px_-15px_rgba(10,34,64,0.32)] md:border-[6px] md:border-navy-900/95 flex flex-col relative overflow-hidden">
+    <div id="app-shell" class="w-full max-w-md bg-slate-50 h-dvh md:h-[855px] md:rounded-[2.4rem] md:shadow-[0_25px_70px_-15px_rgba(10,34,64,0.32)] md:border-[6px] md:border-navy-900/95 flex flex-col relative overflow-hidden">
 
       <!-- Toast Notification (Pengganti alert()) -->
       <div id="toast-container" class="fixed md:absolute top-4 left-1/2 -translate-x-1/2 z-50 w-[90%] max-w-sm pointer-events-none flex flex-col gap-2"></div>
@@ -236,7 +236,7 @@
         <div class="h-24 shrink-0 pointer-events-none"></div>
 
         <!-- Bagian Bawah: Kartu Form Frosted-Cream -->
-        <div class="relative z-10 bg-white/88 backdrop-blur-xl rounded-3xl p-5 shadow-xl shadow-amber-950/10 border border-white/95 space-y-3.5">
+        <div class="relative z-10 bg-white/95 backdrop-blur-xl rounded-3xl p-5 shadow-xl shadow-slate-900/15 border border-white space-y-3.5 text-slate-800">
 
           <div class="flex items-center justify-between border-b border-slate-100 pb-3">
             <div>
@@ -244,13 +244,13 @@
                 <h2 id="auth-form-title" class="text-base font-extrabold text-navy-900">Masuk ke Akun</h2>
                 <span id="db-status-badge" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-700 border border-amber-200">
                   <span id="db-status-dot" class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
-                  <span id="db-status-text">Menghubungkan Cloud DB...</span>
+                  <span id="db-status-text">Cloud DB</span>
                 </span>
               </div>
               <p id="auth-form-subtitle" class="text-[11px] text-slate-500 mt-0.5">1 Database Cloud terpadu — sinkron otomatis di Laptop & HP</p>
             </div>
             <span class="w-9 h-9 rounded-2xl bg-emerald-50 border border-emerald-200/70 flex items-center justify-center text-emerald-600 shrink-0">
-              <i id="auth-header-icon" data-lucide="cloud-check" class="w-4 h-4"></i>
+              <i id="auth-header-icon" data-lucide="cloud" class="w-4 h-4"></i>
             </span>
           </div>
 
@@ -260,7 +260,7 @@
                 Nama Panggilan / Lengkap <span class="text-rose-500">*</span>
               </label>
               <div class="relative">
-                <i data-lucide="user" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                <i data-lucide="user" class="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
                 <input id="auth-name" type="text" readonly ontouchstart="this.removeAttribute('readonly')" onfocus="this.removeAttribute('readonly')" autocomplete="one-time-code" placeholder="Contoh: Gusti Aldi" class="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-white/90 border border-slate-200 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" />
               </div>
             </div>
@@ -268,7 +268,7 @@
             <div>
               <label class="block text-xs font-bold text-navy-900 mb-1">Email atau Username</label>
               <div class="relative">
-                <i data-lucide="mail" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                <i data-lucide="mail" class="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
                 <input id="auth-email" type="text" required readonly ontouchstart="this.removeAttribute('readonly')" onfocus="this.removeAttribute('readonly')" autocomplete="one-time-code" placeholder="Contoh: gusti.aldi@gurukos.id" class="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-white/90 border border-slate-200 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" />
               </div>
             </div>
@@ -279,7 +279,7 @@
                 <span class="text-[11px] font-semibold text-teal-600">Cloud Sync SHA-256</span>
               </div>
               <div class="relative">
-                <i data-lucide="lock" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+                <i data-lucide="lock" class="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
                 <input id="auth-password" type="password" required minlength="6" readonly ontouchstart="this.removeAttribute('readonly')" onfocus="this.removeAttribute('readonly')" autocomplete="new-password" placeholder="Minimal 6 karakter" class="w-full pl-10 pr-10 py-2.5 rounded-xl bg-white/90 border border-slate-200 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" />
                 <button type="button" onclick="toggleAuthPassword()" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-navy-900 p-1">
                   <i id="auth-pass-eye" data-lucide="eye" class="w-4 h-4"></i>
@@ -313,7 +313,7 @@
       <!-- =================================================================== -->
       <!-- HALAMAN 2: APLIKASI UTAMA (SETELAH LOGIN) -->
       <!-- =================================================================== -->
-      <div id="main-app" class="hidden flex-1 flex flex-col overflow-hidden bg-gurukos-app relative">
+      <div id="main-app" class="hidden flex-1 h-full min-h-0 flex flex-col overflow-hidden bg-gurukos-app relative">
 
         <!-- Banner Mode Hemat / Tanggal Tua -->
         <div id="tanggal-tua-banner" class="hidden bg-gold-500 text-navy-900 px-4 py-2 text-xs font-extrabold flex items-center justify-between shadow-sm z-30">
@@ -366,7 +366,7 @@
         </header>
 
         <!-- KONTEN UTAMA SCROLLABLE -->
-        <main id="main-scroll" class="flex-1 overflow-y-auto pb-28 px-4 pt-4 space-y-5 relative">
+        <main id="main-scroll" class="flex-1 min-h-0 overflow-y-auto overscroll-contain pb-32 px-4 pt-4 space-y-5 relative">
 
           <!-- TAB 1: BERANDA -->
           <section id="tab-beranda" class="space-y-5 animate-tab">
@@ -808,13 +808,13 @@
         </main>
 
         <!-- FLOATING ACTION BUTTON -->
-        <button onclick="openAddTxModal()" class="absolute bottom-20 right-4 z-30 bg-gradient-to-r from-[#009E60] to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-extrabold text-xs px-4 py-3.5 rounded-full shadow-lg shadow-emerald-700/30 flex items-center gap-2 transition active:scale-95">
+        <button onclick="openAddTxModal()" class="fixed md:absolute bottom-20 right-4 md:right-4 z-40 bg-gradient-to-r from-[#009E60] to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-extrabold text-xs px-4 py-3.5 rounded-full shadow-lg shadow-emerald-700/30 flex items-center gap-2 transition active:scale-95">
           <i data-lucide="plus" class="w-4 h-4 stroke-[3]"></i>
           <span>Catat</span>
         </button>
 
-        <!-- BOTTOM NAVIGATION BAR -->
-        <nav class="bg-white/95 backdrop-blur-md border-t border-slate-200/80 px-1.5 py-2 flex items-center justify-around shrink-0 z-30">
+        <!-- BOTTOM NAVIGATION BAR (FIXED STAY DI BAWAH) -->
+        <nav class="fixed md:sticky bottom-0 left-1/2 -translate-x-1/2 md:left-0 md:translate-x-0 w-full max-w-md bg-white/95 backdrop-blur-md border-t border-slate-200/80 px-1.5 py-2 flex items-center justify-around shrink-0 z-40 shadow-[0_-6px_20px_-6px_rgba(15,23,42,0.08)]">
           <button onclick="switchTab('beranda')" id="nav-beranda" class="nav-btn flex flex-col items-center gap-1 py-1.5 px-2 rounded-xl text-emerald-600 font-extrabold transition">
             <i data-lucide="home" class="w-5 h-5"></i>
             <span class="text-[10px] sm:text-[11px]">Beranda</span>
