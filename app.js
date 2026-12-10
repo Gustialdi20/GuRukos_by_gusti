@@ -20,12 +20,13 @@ import {
 // & siap langsung aktif ke Cloud begitu kredensial diisi.
 // ----------------------------------------------------------------------------
 const FIREBASE_CONFIG = {
-  apiKey: "",
-  authDomain: "",
-  projectId: "",
-  storageBucket: "",
-  messagingSenderId: "",
-  appId: ""
+  apiKey: "AIzaSyC6og_uRhOA3I8CCTuLb-IbcOrkg4yN1bk",
+  authDomain: "guru-kost-cloud.firebaseapp.com",
+  projectId: "guru-kost-cloud",
+  storageBucket: "guru-kost-cloud.firebasestorage.app",
+  messagingSenderId: "585322684575",
+  appId: "1:585322684575:web:f7b900d505e8a068fa42aa",
+  measurementId: "G-YQGSF3GLE4"
 };
 
 const IS_CLOUD_CONFIGURED = Boolean(
